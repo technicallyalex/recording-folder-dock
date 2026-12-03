@@ -99,6 +99,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	automatic_ = new QPushButton(tr("Auto-stop / restart replay"), this);
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
+	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
 	automatic_->setToolTip(tr("Choose folder stops recording and replay. Selecting a folder or canceling restarts replay. Recording stays stopped. Unsaved replay footage is discarded."));
 	layout->addWidget(automatic_);
 	connect(automatic_, &QPushButton::toggled, this, [this] { notice_.clear(); saveLocations(); refresh(); });
