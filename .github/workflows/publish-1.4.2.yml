@@ -1,0 +1,58 @@
+name: Release
+
+on:
+  push:
+    branches: ['codex/release-recording-folder-dock-1.4.2']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event.head_commit.message == 'Publish Recording Folder Dock v1.4.2'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check tag matches version
+        run: |
+          python3 - <<'PY'
+          import json, os
+          version = json.load(open('buildspec.json'))['version']
+          assert version == '1.4.2', 'Version must match the requested release'
+          PY
+
+  packages:
+    needs: validate
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: packages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+      - name: Validate packages and write checksums
+        run: python3 scripts/prepare-release.py packages release
+      - name: Publish separate platform downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: v1.4.2
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace assets.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" release/* --target "$RELEASE_COMMIT" --draft \
+            --title "Recording Folder Dock $RELEASE_TAG" --generate-notes
+          gh release edit "$RELEASE_TAG" --draft=false --latest
