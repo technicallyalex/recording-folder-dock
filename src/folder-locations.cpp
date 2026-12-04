@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "dock-icons.hpp"
+#include <QAccessible>
 #include <QMenu>
 #include <QPersistentModelIndex>
 #include <QTimer>
@@ -112,7 +114,7 @@ void FolderDock::updateLocations()
 	if (recentPaths_.isEmpty())
 		recentMenu_->addAction(tr("No recent folders"))->setEnabled(false);
 	recentMenu_->addSeparator();
-	auto *clear = recentMenu_->addAction(tr("Clear recents"));
+	auto *clear = recentMenu_->addAction(DockIcons::icon(DockIcons::Trash), tr("Clear recents"));
 	clear->setEnabled(!recentPaths_.isEmpty());
 	connect(clear, &QAction::triggered, this, [this] {
 		recentPaths_.clear();
@@ -147,11 +149,16 @@ void FolderDock::editPresets()
 	dialog->setObjectName("presetEditor");
 	dialog->setWindowTitle(tr("Recording folder presets"));
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	dialog->resize(650, 350);
+	dialog->resize(700, 390);
 	auto *layout = new QVBoxLayout(dialog);
-	layout->addWidget(new QLabel(tr("Enter a name and full folder path. Saving creates missing folders for new or changed paths."), dialog));
+	auto *help = new QLabel(
+		tr("Save creates missing folders for new or changed paths.\n“Save and use selected” saves all edits and changes the destination."),
+		dialog);
+	help->setWordWrap(true);
+	layout->addWidget(help);
 	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 2, dialog);
 	table->setObjectName("presetTable");
+	table->setAccessibleName(tr("Recording folder presets"));
 	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path")});
 	table->verticalHeader()->hide();
 	table->setCornerButtonEnabled(false);
@@ -168,6 +175,7 @@ void FolderDock::editPresets()
 	auto *remove = new QPushButton(tr("Remove selected"), dialog);
 	auto *browse = new QPushButton(tr("Browse..."), dialog);
 	browse->setObjectName("browsePreset");
+	browse->setIcon(DockIcons::icon(DockIcons::Folder));
 	auto *tools = new QHBoxLayout;
 	tools->addWidget(add);
 	tools->addWidget(remove);
@@ -205,11 +213,14 @@ void FolderDock::editPresets()
 				table->removeRow(row);
 	});
 	auto *error = new QLabel(dialog);
+	error->setObjectName("presetError");
 	error->setTextFormat(Qt::PlainText);
 	error->setWordWrap(true);
+	error->setStyleSheet(dialog->palette().color(QPalette::Window).lightness() < 128 ? "color: #ffb2b7;"
+											 : "color: #a01924;");
 	layout->addWidget(error);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, dialog);
-	auto *use = buttons->addButton(tr("Use selected"), QDialogButtonBox::ActionRole);
+	auto *use = buttons->addButton(tr("Save and use selected"), QDialogButtonBox::ActionRole);
 	use->setObjectName("usePreset");
 	auto selectionChanged = [table, browse, remove, use] {
 		const bool selected = table->currentRow() >= 0;
@@ -222,14 +233,37 @@ void FolderDock::editPresets()
 	selectionChanged();
 	layout->addWidget(buttons);
 	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-	const auto save = [this, dialog, table, error](bool apply) {
+	const auto reportError = [table, error](int row, int column, const QString &message) {
+		error->setText(message);
+		error->setAccessibleName(message);
+		if (row >= 0) {
+			table->setCurrentCell(row, column);
+			table->setFocus(Qt::OtherFocusReason);
+		}
+		QAccessibleEvent event(error, QAccessible::Alert);
+		QAccessible::updateAccessibility(&event);
+	};
+	connect(table, &QTableWidget::itemChanged, dialog, [error] {
+		error->clear();
+		error->setAccessibleName({});
+	});
+	const auto save = [this, dialog, table, error, reportError](bool apply) {
 		QList<QPair<QString, QString>> entries;
 		QStringList names;
 		for (int row = 0; row < table->rowCount(); ++row) {
 			const QString name = table->item(row, 0) ? table->item(row, 0)->text().trimmed() : QString();
 			const QString path = table->item(row, 1) ? table->item(row, 1)->text() : QString();
-			if (name.isEmpty() || path.isEmpty() || !QFileInfo(path).isAbsolute() || names.contains(name, Qt::CaseInsensitive)) {
-				error->setText(tr("Each preset needs a unique name and an absolute folder path."));
+			if (name.isEmpty()) {
+				reportError(row, 0, tr("Preset %1 needs a name.").arg(row + 1));
+				return;
+			}
+			if (names.contains(name, Qt::CaseInsensitive)) {
+				reportError(row, 0,
+					    tr("The name '%1' is already used. Choose a unique name.").arg(name));
+				return;
+			}
+			if (path.isEmpty() || !QFileInfo(path).isAbsolute()) {
+				reportError(row, 1, tr("%1 needs a full folder path.").arg(name));
 				return;
 			}
 			names.append(name);
@@ -239,10 +273,13 @@ void FolderDock::editPresets()
 		for (const auto &entry : entries) {
 			bool knownPath = false;
 			for (const auto &existing : locations_)
-				if (existing.second == entry.second) knownPath = true;
+				if (existing.second == entry.second)
+					knownPath = true;
 			if (!knownPath && !QFileInfo(entry.second).isDir() && !QDir().mkpath(entry.second)) {
-				error->setText(tr("Could not create folder for preset '%1': %2\nCheck the path, drive availability, and permissions.")
-					.arg(entry.first, entry.second));
+				reportError(
+					entries.indexOf(entry), 1,
+					tr("Could not create folder for preset '%1': %2\nCheck the path, drive availability, and permissions.")
+						.arg(entry.first, entry.second));
 				return;
 			}
 		}
@@ -255,7 +292,7 @@ void FolderDock::editPresets()
 		const bool saved = saveLocations(&entries, &bindings);
 
 		if (!saved) {
-			error->setText(notice_);
+			reportError(-1, 0, notice_);
 			return;
 		}
 		locations_ = entries;

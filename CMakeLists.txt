@@ -35,7 +35,7 @@ if(ENABLE_QT)
 endif()
 
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/folder-dock.cpp src/folder-locations.cpp src/folder-health.cpp src/folder-dock.hpp)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/folder-dock.cpp src/folder-locations.cpp src/folder-health.cpp src/folder-dock.hpp src/dock-icons.hpp)
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
 

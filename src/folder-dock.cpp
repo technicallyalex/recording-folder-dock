@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "dock-icons.hpp"
+#include <QAccessible>
 
 #include <util/config-file.h>
 #include <QApplication>
@@ -69,16 +71,20 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	auto *buttons = new QHBoxLayout;
 	choose_ = new QPushButton(tr("Choose folder..."), this);
 	choose_->setObjectName("chooseFolder");
+	choose_->setIcon(DockIcons::icon(DockIcons::Choose));
 	open_ = new QPushButton(tr("Open folder"), this);
+	open_->setIcon(DockIcons::icon(DockIcons::Open));
 	buttons->addWidget(choose_);
 	buttons->addWidget(open_);
 	layout->addLayout(buttons);
 	presets_ = new QPushButton(tr("Presets"), this);
 	presets_->setObjectName("presets");
+	presets_->setIcon(DockIcons::icon(DockIcons::Bookmark));
 	presetMenu_ = new QMenu(presets_);
 	presets_->setMenu(presetMenu_);
-	editPresets_ = new QPushButton(tr("+"), this);
+	editPresets_ = new QPushButton(this);
 	editPresets_->setObjectName("editPresets");
+	editPresets_->setIcon(DockIcons::icon(DockIcons::Plus));
 	editPresets_->setAccessibleName(tr("Configure presets"));
 	editPresets_->setToolTip(tr("Add or edit preset folders"));
 	// Let the active OBS theme include its padding in the button's size hint.
@@ -86,6 +92,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	editPresets_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 	recents_ = new QPushButton(tr("Recents"), this);
 	recents_->setObjectName("recents");
+	recents_->setIcon(DockIcons::icon(DockIcons::History));
 	recentMenu_ = new QMenu(recents_);
 	recents_->setMenu(recentMenu_);
 	auto *locationsRow = new QHBoxLayout;
@@ -102,7 +109,27 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
 	automatic_->setToolTip(tr("Choose folder stops recording and replay. Selecting a folder or canceling restarts replay. Recording stays stopped. Unsaved replay footage is discarded."));
 	layout->addWidget(automatic_);
-	connect(automatic_, &QPushButton::toggled, this, [this] { notice_.clear(); saveLocations(); refresh(); });
+	noticePanel_ = new QWidget(this);
+	noticePanel_->setObjectName("dockNotice");
+	auto *noticeLayout = new QVBoxLayout(noticePanel_);
+	noticeLayout->setContentsMargins(8, 8, 8, 8);
+	noticeLabel_ = new QLabel(noticePanel_);
+	noticeLabel_->setObjectName("dockNoticeText");
+	noticeLabel_->setTextFormat(Qt::PlainText);
+	noticeLabel_->setWordWrap(true);
+	noticeLayout->addWidget(noticeLabel_);
+	auto *dismiss = new QPushButton(tr("Dismiss"), noticePanel_);
+	dismiss->setObjectName("dismissNotice");
+	dismiss->setAccessibleName(tr("Dismiss dock message"));
+	noticeLayout->addWidget(dismiss, 0, Qt::AlignLeft);
+	connect(dismiss, &QPushButton::clicked, this, [this] {
+		dismissedNotice_ = notice_;
+		noticePanel_->hide();
+		automatic_->setFocus(Qt::OtherFocusReason);
+	});
+	noticePanel_->hide();
+	layout->addWidget(noticePanel_);
+	connect(automatic_, &QPushButton::toggled, this, [this] { notice_.clear(); dismissedNotice_.clear(); saveLocations(); refresh(); });
 	changePoll_ = new QTimer(this);
 	changePoll_->setInterval(250);
 	changePoll_->setObjectName("operationPoll");
@@ -193,19 +220,37 @@ void FolderDock::refresh()
 	recents_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	presets_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	automatic_->setEnabled(!picker_ && operation_ == Operation::Idle);
-	const bool accessible = normalizedFolder(health_.path) == normalizedFolder(folder) && health_.accessible;
-	if (folderAccess_->property("available").isNull() || folderAccess_->property("available").toBool() != accessible) {
-		folderAccess_->setProperty("available", accessible);
-		folderAccess_->setText(accessible ? QString(QChar(0x2713)) : QString(QChar(0x00D7)));
-		folderAccess_->setStyleSheet(accessible ? "color: #28a745; font-size: 20px; font-weight: bold;" :
-		"color: #e55353; font-size: 20px; font-weight: bold;");
-	}
-	const QString accessDescription = accessible ? tr("Folder available (read/write access reported).") :
-		tr("Folder unavailable or access is restricted.");
+	const bool checking = normalizedFolder(health_.path) != normalizedFolder(folder);
+	const bool accessible = !checking && health_.accessible;
+	folderAccess_->setProperty("available", accessible);
+	folderAccess_->setProperty("checking", checking);
+	const auto glyph = checking ? DockIcons::Pending : (accessible ? DockIcons::Check : DockIcons::Cross);
+	folderAccess_->setPixmap(DockIcons::icon(glyph).pixmap(QSize(20, 20), devicePixelRatioF()));
+	const QString accessDescription = checking ? tr("Checking folder…")
+						   : (accessible ? tr("Folder available (read/write access reported).")
+								 : tr("Folder unavailable or access is restricted."));
 	folderAccess_->setToolTip(accessDescription);
 	folderAccess_->setAccessibleName(accessDescription);
 	open_->setEnabled(normalizedFolder(health_.path) == normalizedFolder(folder) && health_.exists);
 	setToolTip(!notice_.isEmpty() ? notice_ : reason);
+	if (notice_.isEmpty())
+		dismissedNotice_.clear();
+	const bool showNotice = !notice_.isEmpty() && notice_ != dismissedNotice_;
+	const bool announce = showNotice && (noticeLabel_->text() != notice_ || noticePanel_->isHidden());
+	noticeLabel_->setText(notice_);
+	noticePanel_->setVisible(showNotice);
+	const bool dark = palette().color(QPalette::Window).lightness() < 128;
+	if (noticePanel_->property("darkAppearance").isNull() ||
+	    noticePanel_->property("darkAppearance").toBool() != dark) {
+		noticePanel_->setProperty("darkAppearance", dark);
+		noticePanel_->setStyleSheet(
+			dark ? "#dockNotice { background: #422b2e; border: 1px solid #bd747b; border-radius: 4px; } #dockNoticeText { color: #ffe3e5; }"
+			     : "#dockNotice { background: #fff0f1; border: 1px solid #a01924; border-radius: 4px; } #dockNoticeText { color: #75121c; }");
+	}
+	if (announce) {
+		QAccessibleEvent event(noticeLabel_, QAccessible::Alert);
+		QAccessible::updateAccessibility(&event);
+	}
 }
 
 qint64 FolderDock::now() const
@@ -337,6 +382,7 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing)
 	if (!unavailableReason(automatic_->isChecked()).isEmpty() || picker_ || operation_ != Operation::Idle)
 		return;
 	notice_.clear();
+	dismissedNotice_.clear();
 	if (createMissing) {
 		const auto expected = volumes_.value(normalizedFolder(folder));
 		if (expected.known() && !(folderVolume(folder) == expected)) {
@@ -463,7 +509,8 @@ void FolderDock::continueReplayRestart()
 		// STARTING can be followed by a failed OBS start with no STOPPED event.
 		if (!obs_frontend_replay_buffer_active()) { replayBusy_ = false; replayStopping_ = false; }
 		blog(LOG_WARNING, "[recording-folder-dock] Replay restart timed out after %d attempts", restartAttempts_);
-		notice_ = tr("Replay did not restart. Check OBS replay settings and any output error.");
+		notice_ =
+			tr("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
 		return;
 	}
 	// STARTING means OBS accepted the request. Do not duplicate an in-flight start.
