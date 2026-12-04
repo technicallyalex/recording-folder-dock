@@ -1,6 +1,6 @@
 # Recording Folder Dock
 
-Choose where OBS records, right from a dock. Save presets and return to recent folders without opening Output Settings.
+Choose your OBS recording folder from a dock. Save presets and return to recent folders without opening Output Settings.
 
 **OBS 33+ · Windows x64 · Linux x86-64 · OBS Flatpak**
 
@@ -10,7 +10,7 @@ Choose where OBS records, right from a dock. Save presets and return to recent f
 
 ## Install
 
-Close OBS, download the package for your installation, then:
+Download the package for your OBS installation and close OBS before installing.
 
 | Platform | Package | Install |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 
 **Save replay footage before changing folders. Auto-stop discards unsaved replay footage.**
 
-A checkmark means the folder reports read/write access; a cross means it is unavailable or restricted. A neutral indicator means the first check for this destination is still pending. Availability checks do not guarantee disk space or a successful recording. Actionable failures appear in a dismissible message; routine confirmations stay out of the dock.
+A checkmark means the folder reports read/write access; a cross means it is unavailable or restricted. A neutral indicator means the folder check is pending. Failures appear in a dismissible message. The indicator does not guarantee free disk space or a successful recording.
 
 The active preset's missing folder is recreated in the background when its original drive is available. Recovery can take longer after repeated failures. Folder changes belong to the active OBS profile; presets, recents and the toggle are shared. Existing recordings stay where they are. Simple, Advanced Standard and Custom FFmpeg **Output to File** are supported.
 
@@ -47,7 +47,7 @@ ChatGPT was used in development. The maintainer recorded this in [the original d
 
 OpenAI Codex was used for the 2026-10-31 repository audit and to draft these disclosure and licensing documentation changes. This describes this audit only and does not establish earlier Codex use.
 
-Codex also assisted the dock, icon, preset-editor and documentation update for the v1.5.0 development branch. This does not quantify earlier AI-assisted work.
+Codex also assisted the v1.5.0 dock, icon, preset-editor and documentation update. This does not quantify earlier AI-assisted work.
 
 ## Licensing and third-party material
 

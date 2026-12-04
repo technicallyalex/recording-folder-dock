@@ -2,7 +2,7 @@
 
 Builds require CMake 3.28+, a C++17 compiler, OBS frontend development files, and Qt 6 Widgets. The Windows script downloads pinned OBS and Qt dependencies automatically.
 
-Release packages target the OBS 33 plugin loader. Windows keeps its older pinned SDK, and native Linux uses the OBS PPA's available development files; no new frontend API is required. The installation layout sets the minimum supported OBS version. OBS 31.1–32 users should keep v1.4.0.
+Packages use OBS 33's plugin layout. Windows builds with the pinned SDK; native Linux uses the OBS PPA's available development files. No new frontend API is required, but the installation layout requires OBS 33+. Use v1.4.0 with OBS 31.1–32.
 
 ## Windows
 
@@ -33,7 +33,7 @@ bash scripts/build-flatpak.sh
 
 Packages are written to `dist/`. Each version has its own output; scripts refuse to overwrite an existing package. Builds do not install the plugin into OBS.
 
-## Validation
+## Tests and manual checks
 
 CI builds and tests Windows, Ubuntu 24.04 with the OBS PPA, and the OBS Flatpak runtime. Tests use real Qt widgets and OBS configuration I/O with controlled frontend callbacks. They cover output-mode selection, recording/replay sequencing, profile changes, failed-save recovery, preferences, preset folder creation, history, and folder availability.
 
@@ -55,11 +55,11 @@ Replay and stop deadlines use an injected monotonic clock in tests. The UI tests
 
 ## Screenshots
 
-Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. The PNGs include compact dock, failure and preset-validation states and go into `media/` and do not modify OBS settings. The harness uses a dark demonstration style; OBS supplies its own theme in production.
+Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. Captures include the compact dock, failure message and preset-validation state. PNGs are written to `media/`; OBS settings are untouched. The harness uses a demonstration theme; OBS supplies the production theme. Set `RFD_SCREENSHOT_LIGHT=1` for light fixtures or `QT_SCALE_FACTOR=1.5` / `2` for scaling checks.
 
 ## Release
 
-Use the exact release tag to reproduce a published package. Keep the next version bump in the reviewed main history; do not replace existing tags or assets. Bump `buildspec.json` and merge the change, then push the matching tag (for example `v1.5.0`). The Release workflow validates the version, runs platform builds and release-tool tests, and publishes the three separate packages with SHA-256 checksums. Existing release assets are never replaced. If publication fails, a draft may remain for inspection.
+Use the exact release tag to reproduce a published package. Bump `buildspec.json` in the reviewed main history, merge, then push the matching tag (for example `v1.5.0`). Do not replace published tags or assets. The Release workflow validates the version, runs platform builds and release-tool tests, and publishes the three separate packages with SHA-256 checksums. Existing release assets are never replaced. If publication fails, a draft may remain for inspection.
 
 Run `python -m unittest discover -s tests -p 'test_*.py'` to test release staging locally.
 
@@ -68,3 +68,5 @@ The packaged Windows installer test also covers migration backups, portable inst
 OBS 33 paths were checked against the [migration guide](https://obsproject.com/kb/legacy-plugin-developer-info) and the [platform loader implementations](https://github.com/obsproject/obs-studio/tree/33.0.0/frontend/plugin-manager). Native system installs use `lib/obs-modules/plugins` and `share/obs/obs-modules/plugins`; Flatpak extensions use `lib/obs-modules/plugins` and `share/obs-modules/plugins`. Native per-user installs use `$XDG_DATA_HOME/obs-studio/plugins/<name>/<name>.so` with adjacent `data`. Do not use the old general Plugins Guide's folder structure for these packages.
 
 Based on the [OBS plugin template](https://github.com/obsproject/obs-plugintemplate). Licensed under [GPL-2.0-or-later](../LICENSE).
+
+[Back to the README](../README.md) · [Installation](INSTALLATION.md)

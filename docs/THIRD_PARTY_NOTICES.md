@@ -1,6 +1,6 @@
 # Licensing, attribution and distribution
 
-Reviewed against main at `82794d04b06d60d09bfa22722b803d4ec16d18b5` on 2026-10-31.
+The historical provenance review below used main at `82794d04b06d60d09bfa22722b803d4ec16d18b5` on 2026-10-31. Icon notes were added for v1.5.0. The package inspection remains specific to v1.4.0.
 
 ## Project license and provenance
 
@@ -24,8 +24,10 @@ The project is based on the [OBS plugin template](https://github.com/obsproject/
 
 The outline UI icons in `src/dock-icons.hpp` are project-authored painter geometry, not an external icon pack. They follow the project's source license. The screenshot fixtures for the updated interface still use demonstration colors and sample paths; they are not proof of live OBS theme behavior.
 
-## Release scope and remaining checks
+## Historical package review (v1.4.0)
 
 The v1.4.0 Windows ZIP and native Linux archive were inspected without executing them. Both include LICENSE and the plugin, and neither contains a bundled OBS/Qt runtime. Linux BUILD-INFO.txt records OBS 32.2.0, Qt 6.4.2 and the shared-library inventory; it is specific to that build. All three v1.4.0 package hashes matched the published SHA256SUMS.txt. The Flatpak checksum was verified, but its internal OSTree payload and notices were not inspected in this Windows audit.
 
 For a release, retain the exact source revision, build scripts, dependency versions/notices and any required source for redistributed dependencies. [v1.4.0 source](https://github.com/technicallyalex/recording-folder-dock/tree/v1.4.0) and the repository build instructions are available, but this audit did not reproduce the binaries or certify a complete corresponding-source delivery. Full template attribution, dependency redistribution terms and Flatpak payload coverage remain to be verified before claiming complete compliance.
+
+[Back to the README](../README.md) · [Development](DEVELOPMENT.md)

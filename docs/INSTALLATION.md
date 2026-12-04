@@ -1,16 +1,16 @@
 # Installation and migration
 
-Use the package for your OBS installation. These packages require OBS 33 or newer; OBS 31.1–32 users should keep [v1.4.0](https://github.com/technicallyalex/recording-folder-dock/releases/tag/v1.4.0). Close OBS before installing.
+These packages require OBS 33 or newer. For OBS 31.1–32, keep [v1.4.0](https://github.com/technicallyalex/recording-folder-dock/releases/tag/v1.4.0). Close OBS before installing.
 
 ## Windows
 
-Extract the Windows ZIP. Open an Administrator PowerShell in the extracted folder and run:
+Extract the Windows ZIP. Open PowerShell as Administrator, change to the extracted folder, then run:
 
 ```powershell
 .\install-windows.ps1
 ```
 
-The installed DLL belongs at `C:\ProgramData\obs-studio\plugins\recording-folder-dock\recording-folder-dock.dll`, beside `data`.
+The installer puts the DLL at `C:\ProgramData\obs-studio\plugins\recording-folder-dock\recording-folder-dock.dll`, beside `data`.
 
 For a custom OBS installation:
 
@@ -26,9 +26,9 @@ For portable OBS:
 
 Portable plugins belong under `<OBS root>\plugins\recording-folder-dock\`, with the same adjacent DLL/data layout. Portable OBS does not use the ProgramData copy.
 
-The installer backs up previous plugin files under `C:\ProgramData\obs-studio\plugin-backups\recording-folder-dock\` (portable: `<OBS root>\plugin-backups\recording-folder-dock\`) before removing this plugin's known legacy copies. Presets and OBS settings are not removed. Install into one discovery location for the OBS instance you use.
+The installer backs up previous plugin files under `C:\ProgramData\obs-studio\plugin-backups\recording-folder-dock\` (portable: `<OBS root>\plugin-backups\recording-folder-dock\`) before removing this plugin's known legacy copies. Presets and OBS settings are not removed. Keep one plugin copy per OBS installation.
 
-If a cleanup error appears, see [troubleshooting](TROUBLESHOOTING.md). An error does not necessarily mean the copy failed; verify the installed files before retrying.
+If cleanup reports an error, check the [troubleshooting guide](TROUBLESHOOTING.md). The new files may already be installed; verify them against the extracted package before retrying.
 
 ## Native Linux
 
@@ -44,7 +44,7 @@ Use the separate `.flatpak` package:
 flatpak install --user ./recording-folder-dock-VERSION-flatpak-x86_64.flatpak
 ```
 
-Use the actual downloaded filename. Folder access follows OBS's Flatpak permissions. The native Linux archive is not the Flatpak extension package.
+Replace `VERSION` with the downloaded version number. Folder access follows OBS's Flatpak permissions; use this extension package for Flatpak OBS.
 
 ## Uninstall
 
@@ -55,3 +55,5 @@ flatpak uninstall --user com.obsproject.Studio.Plugin.RecordingFolderDock
 ```
 
 These locations follow [OBS's migration guide](https://obsproject.com/kb/legacy-plugin-developer-info) and the [OBS 33 Linux/Flatpak loaders](https://github.com/obsproject/obs-studio/tree/33.0.0/frontend/plugin-manager).
+
+[Back to the README](../README.md) · [Troubleshooting](TROUBLESHOOTING.md)
