@@ -129,7 +129,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	});
 	noticePanel_->hide();
 	layout->addWidget(noticePanel_);
-	connect(automatic_, &QPushButton::toggled, this, [this] { notice_.clear(); saveLocations(); refresh(); });
+	connect(automatic_, &QPushButton::toggled, this, [this] { notice_.clear(); dismissedNotice_.clear(); saveLocations(); refresh(); });
 	changePoll_ = new QTimer(this);
 	changePoll_->setInterval(250);
 	changePoll_->setObjectName("operationPoll");
@@ -382,6 +382,7 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing)
 	if (!unavailableReason(automatic_->isChecked()).isEmpty() || picker_ || operation_ != Operation::Idle)
 		return;
 	notice_.clear();
+	dismissedNotice_.clear();
 	if (createMissing) {
 		const auto expected = volumes_.value(normalizedFolder(folder));
 		if (expected.known() && !(folderVolume(folder) == expected)) {
