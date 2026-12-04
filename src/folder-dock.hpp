@@ -69,6 +69,9 @@ private:
 	QFileSystemWatcher *folderWatcher_;
 	QString recoveryError_;
 	QLabel *folderAccess_;
+	QWidget *noticePanel_;
+	QLabel *noticeLabel_;
+	QString dismissedNotice_;
 	QPushButton *choose_;
 	QPushButton *open_;
 	QPushButton *automatic_;

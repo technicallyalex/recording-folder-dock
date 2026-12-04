@@ -88,13 +88,14 @@ int main(int argc, char **argv)
 		check(get("AdvOut", "RecFilePath") == "unchanged advanced", "inactive mode unchanged");
 		check(dock.findChild<QLineEdit *>("recordingFolderPath")->text() == expected, "dock displays saved path");
 		auto *access = dock.findChild<QLabel *>("folderAccess");
-		check(access && access->text() == QString(QChar(0x2713)), "available folder shows checkmark");
+		check(access && access->property("available").toBool(), "available folder shows checkmark");
 		config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
 		dock.refresh();
-		check(access->text() == QString(QChar(0x00D7)), "missing folder shows cross");
+		check(!access->property("available").toBool() && !access->property("checking").toBool(),
+		      "missing folder shows cross");
 		check(QDir().mkpath(temp.filePath("offline")), "restore folder");
 		dock.refresh();
-		check(access->text() == QString(QChar(0x2713)), "availability recovers without changing path");
+		check(access->property("available").toBool(), "availability recovers without changing path");
 		config_set_string(profile, "SimpleOutput", "FilePath", expected.toUtf8().constData());
 		dock.refresh();
 		config_t *saved = nullptr;
@@ -391,6 +392,13 @@ int main(int argc, char **argv)
 		check(startReplayCalls == beforeFailure + 3, "failed replay restart attempts are bounded");
 		check(dock.findChild<QPushButton *>("presets")->isEnabled(), "restart timeout unlocks dock controls");
 		check(dock.toolTip().contains("did not restart"), "restart failure is reported");
+		auto *message = dock.findChild<QLabel *>("dockNoticeText");
+		auto *notice = dock.findChild<QWidget *>("dockNotice");
+		check(message->text().contains("Replay did not restart") && !notice->isHidden(),
+		      "restart failure is visible without hovering");
+		dock.findChild<QPushButton *>("dismissNotice")->click();
+		dock.refresh();
+		check(notice->isHidden(), "dismissed failure stays dismissed on refresh");
 		presets->actions().first()->trigger();
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING);
 		wait(10500);
@@ -518,6 +526,36 @@ int main(int argc, char **argv)
 		check(dock.findChild<QLabel *>("folderAccess")->property("available").toBool(),
 		      "old background result cannot override updated preset drive binding");
 		check(!dock.toolTip().contains("original drive is unavailable"), "obsolete drive warning is discarded");
+	}
+	{
+		FolderDock dock(nullptr, {}, {}, true);
+		check(dock.findChild<QWidget *>("dockNotice")->isHidden(), "normal dock has no status panel");
+		check(!dock.findChild<QPushButton *>("chooseFolder")->icon().isNull(),
+		      "choose folder has an outline icon");
+		check(!dock.findChild<QPushButton *>("editPresets")->icon().isNull(),
+		      "configure presets keeps a visible plus icon");
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		editor->findChild<QPushButton *>("addPreset")->click();
+		table->setItem(0, 0, new QTableWidgetItem("Tutorials"));
+		table->setItem(0, 1, new QTableWidgetItem("relative/path"));
+		auto *use = editor->findChild<QPushButton *>("usePreset");
+		check(use->text() == "Save and use selected", "preset action makes save scope explicit");
+		use->click();
+		check(table->currentRow() == 0 && table->currentColumn() == 1,
+		      "validation selects the invalid path cell");
+		auto *errorLabel = editor->findChild<QLabel *>("presetError");
+		check(errorLabel->text().contains("Tutorials needs a full folder path"),
+		      "validation identifies the preset and correction");
+		table->item(0, 1)->setText(temp.path());
+		check(errorLabel->text().isEmpty(), "editing clears obsolete validation feedback");
+		editor->reject();
+	}
+	{
+		FolderDock dock(nullptr, {}, {}, false);
+		check(dock.findChild<QLabel *>("folderAccess")->property("checking").toBool(),
+		      "new asynchronous check starts in a neutral pending state");
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);

@@ -22,6 +22,8 @@ The project is based on the [OBS plugin template](https://github.com/obsproject/
 
 `media/*.png` are documentation screenshots. DEVELOPMENT.md and `scripts/capture-screenshots.cpp` describe rendering the real Qt plugin widgets with demonstration data. This supports screenshot provenance, not a separate grant for any upstream theme, font, logo, or other material appearing in an image. No standalone media license is recorded. OBS and Qt names identify dependencies; no endorsement or trademark rights are granted here.
 
+The outline UI icons in `src/dock-icons.hpp` are project-authored painter geometry, not an external icon pack. They follow the project's source license. The screenshot fixtures for the updated interface still use demonstration colors and sample paths; they are not proof of live OBS theme behavior.
+
 ## Release scope and remaining checks
 
 The v1.4.0 Windows ZIP and native Linux archive were inspected without executing them. Both include LICENSE and the plugin, and neither contains a bundled OBS/Qt runtime. Linux BUILD-INFO.txt records OBS 32.2.0, Qt 6.4.2 and the shared-library inventory; it is specific to that build. All three v1.4.0 package hashes matched the published SHA256SUMS.txt. The Flatpak checksum was verified, but its internal OSTree payload and notices were not inspected in this Windows audit.

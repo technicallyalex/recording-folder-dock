@@ -39,6 +39,12 @@ CI builds and tests Windows, Ubuntu 24.04 with the OBS PPA, and the OBS Flatpak 
 
 Before releasing, check the plugin inside OBS: dock layout and restart, native folder selection/cancellation, actual recording and replay destinations, unavailable folders, and clean shutdown. Linux desktop checks include X11/Wayland and Flatpak folder permissions. Automated checks do not establish compatibility with every Linux distribution.
 
+## Interface verification
+
+The dock uses one project-authored outline icon family in `src/dock-icons.hpp`. Icons inherit the application palette; availability also uses shape and accessible text. Labels remain visible, and auto-stop remains a text toggle. Failure messages can be dismissed; they are not routine success notifications.
+
+The native suite checks notice visibility/dismissal, initial pending availability, and field-specific preset validation. These checks do not establish screen-reader announcement quality. Before release, verify keyboard focus, screen-reader error announcements, narrow docks, long paths, 100/150/200% DPI, light/dark/high-contrast OBS themes, and the native Windows/Linux folder pickers. Preset validation must focus the first invalid cell without saving partial edits.
+
 ## Reliability checks
 
 Routine folder probes and recovery run in a private worker pool; filesystem notifications are coalesced while a check is running. Failed probes back off to at most one check every 32 seconds. Local watchers can trigger an earlier check; network paths use polling. Native filesystem calls cannot be forcibly canceled, so module unload waits for an outstanding probe to finish safely.
@@ -49,11 +55,11 @@ Replay and stop deadlines use an injected monotonic clock in tests. The UI tests
 
 ## Screenshots
 
-Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. The PNGs go into `media/` and do not modify OBS settings. The harness uses a dark demonstration style; OBS supplies its own theme in production.
+Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. The PNGs include compact dock, failure and preset-validation states and go into `media/` and do not modify OBS settings. The harness uses a dark demonstration style; OBS supplies its own theme in production.
 
 ## Release
 
-Bump `buildspec.json` and merge the change, then push the matching tag (for example `v1.4.0`). The Release workflow validates the version, runs platform builds and release-tool tests, and publishes the three separate packages with SHA-256 checksums. Existing release assets are never replaced. If publication fails, a draft may remain for inspection.
+Use the exact release tag to reproduce a published package. Keep the next version bump in the reviewed main history; do not replace existing tags or assets. Bump `buildspec.json` and merge the change, then push the matching tag (for example `v1.5.0`). The Release workflow validates the version, runs platform builds and release-tool tests, and publishes the three separate packages with SHA-256 checksums. Existing release assets are never replaced. If publication fails, a draft may remain for inspection.
 
 Run `python -m unittest discover -s tests -p 'test_*.py'` to test release staging locally.
 

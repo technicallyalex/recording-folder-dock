@@ -12,6 +12,8 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
+#include <QLabel>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -49,14 +51,26 @@ int main(int argc, char **argv)
   palette.setColor(QPalette::ButtonText, QColor("#e1e1e1"));
   palette.setColor(QPalette::Highlight, QColor("#284cb8"));
   palette.setColor(QPalette::HighlightedText, Qt::white);
+  const bool light = qEnvironmentVariableIsSet("RFD_SCREENSHOT_LIGHT");
+  if (light) {
+	  palette.setColor(QPalette::Window, QColor("#f5f5f5"));
+	  palette.setColor(QPalette::WindowText, QColor("#202124"));
+	  palette.setColor(QPalette::Base, Qt::white);
+	  palette.setColor(QPalette::Text, QColor("#202124"));
+	  palette.setColor(QPalette::Button, QColor("#e8e8e8"));
+	  palette.setColor(QPalette::ButtonText, QColor("#202124"));
+  }
   app.setPalette(palette);
-  app.setStyleSheet("QPushButton { padding: 7px 12px; border: 1px solid #464b59; border-radius: 4px; }"
-    "QPushButton:checked { background: #284cb8; border-color: #476bd7; }"
-    "QLineEdit { padding: 7px; border: 1px solid #464b59; border-radius: 4px; }"
-    "QMenu { padding: 6px; border: 1px solid #464b59; }"
-    "QMenu::item { padding: 8px 20px; }"
-    "QHeaderView::section { background: #323540; padding: 7px; border: 0; }"
-    "QTableWidget { gridline-color: #464b59; }");
+  QString style("QPushButton { padding: 7px 12px; border: 1px solid #464b59; border-radius: 4px; }"
+		"QPushButton:checked { background: #284cb8; border-color: #476bd7; color: white; }"
+		"QLineEdit { padding: 7px; border: 1px solid #464b59; border-radius: 4px; }"
+		"QMenu { padding: 6px; border: 1px solid #464b59; }"
+		"QMenu::item { padding: 8px 20px; }"
+		"QHeaderView::section { background: #323540; padding: 7px; border: 0; }"
+		"QTableWidget { gridline-color: #464b59; }");
+  if (light)
+	  style.replace("#464b59", "#858585").replace("#323540", "#e8e8e8");
+  app.setStyleSheet(style);
   QTemporaryDir temp;
   const QDir output(QString::fromLocal8Bit(argv[1]));
   if (!temp.isValid() || !QDir().mkpath(output.absolutePath())) return 1;
@@ -93,6 +107,18 @@ int main(int argc, char **argv)
       ok = widget->grab().save(output.filePath(name + ".png")) && ok;
     };
     capture(&dock, "dock");
+    dock.resize(300, 280);
+    capture(&dock, "dock-compact");
+    std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(), dock.minimumSizeHint().width());
+    dock.resize(520, 255);
+    auto *notice = dock.findChild<QWidget *>("dockNotice");
+    dock.findChild<QLabel *>("dockNoticeText")
+	    ->setText("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
+    notice->show();
+    dock.resize(520, 350);
+    capture(&dock, "dock-error");
+    notice->hide();
+    dock.resize(520, 255);
     auto *recent = dock.findChild<QPushButton *>("recents")->menu();
     QMetaObject::invokeMethod(recent, "aboutToShow");
     recent->ensurePolished();
@@ -106,8 +132,12 @@ int main(int argc, char **argv)
     dock.findChild<QPushButton *>("editPresets")->click();
     auto *editor = dock.findChild<QDialog *>("presetEditor");
     if (!editor) return 1;
-    editor->resize(900, 350);
+    editor->resize(700, 390);
     capture(editor, "presets");
+    auto *table = editor->findChild<QTableWidget *>("presetTable");
+    table->item(2, 1)->setText("Tutorials");
+    editor->findChild<QPushButton *>("usePreset")->click();
+    capture(editor, "preset-validation");
     editor->reject();
     QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());

@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include <QApplication>
+#include <QIconEngine>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPalette>
+
+namespace DockIcons {
+enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending };
+class Engine final : public QIconEngine {
+public:
+	explicit Engine(Kind kind) : kind_(kind) {}
+	QIconEngine *clone() const override { return new Engine(kind_); }
+	void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State) override
+	{
+		p->save();
+		const qreal side = qMin(rect.width(), rect.height());
+		p->translate(rect.x() + (rect.width() - side) / 2, rect.y() + (rect.height() - side) / 2);
+		p->scale(side / 24, side / 24);
+		p->setRenderHint(QPainter::Antialiasing);
+		const auto palette = QApplication::palette();
+		QColor color = palette.color(mode == QIcon::Disabled ? QPalette::Disabled : QPalette::Active,
+					     QPalette::ButtonText);
+		if (kind_ == Check || kind_ == Cross) {
+			const bool dark = palette.color(QPalette::Window).lightness() < 128;
+			color = kind_ == Check ? QColor(dark ? "#4ed17c" : "#16733a")
+					       : QColor(dark ? "#ff8e8e" : "#a01924");
+		}
+		p->setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+		p->setBrush(Qt::NoBrush);
+		auto path = [p](std::initializer_list<QPointF> points) {
+			QPainterPath shape;
+			bool first = true;
+			for (const auto &point : points) {
+				if (first) {
+					shape.moveTo(point);
+					first = false;
+				} else
+					shape.lineTo(point);
+			}
+			p->drawPath(shape);
+		};
+		switch (kind_) {
+		case Choose:
+		case Open:
+			path({{3, 7}, {3, 5}, {9, 5}, {11, 8}, {20, 8}, {20, 11}});
+			path({{3, 7}, {3, 19}, {11, 19}});
+			if (kind_ == Choose) {
+				p->drawEllipse(QPointF(16, 16), 4, 4);
+				path({{19, 19}, {22, 22}});
+			} else {
+				path({{14, 15}, {21, 15}});
+				path({{18, 12}, {21, 15}, {18, 18}});
+			}
+			break;
+		case Folder:
+			path({{3, 7}, {3, 5}, {9, 5}, {11, 8}, {21, 8}, {21, 20}, {3, 20}, {3, 7}});
+			break;
+		case Bookmark:
+			path({{6, 3}, {18, 3}, {18, 21}, {12, 17}, {6, 21}, {6, 3}});
+			break;
+		case History:
+			p->drawArc(QRectF(3, 3, 18, 18), 140 * 16, -295 * 16);
+			path({{3, 4}, {3, 11}, {10, 11}});
+			path({{12, 7}, {12, 13}, {16, 15}});
+			break;
+		case Plus:
+			path({{12, 5}, {12, 19}});
+			path({{5, 12}, {19, 12}});
+			break;
+		case Trash:
+			path({{4, 6}, {20, 6}});
+			path({{9, 6}, {9, 3}, {15, 3}, {15, 6}});
+			path({{6, 6}, {7, 21}, {17, 21}, {18, 6}});
+			path({{10, 10}, {10, 17}});
+			path({{14, 10}, {14, 17}});
+			break;
+		case Check:
+			path({{4, 13}, {10, 19}, {21, 5}});
+			break;
+		case Cross:
+			path({{6, 6}, {18, 18}});
+			path({{18, 6}, {6, 18}});
+			break;
+		case Pending:
+			p->drawArc(QRectF(4, 4, 16, 16), 20 * 16, 260 * 16);
+			break;
+		}
+		p->restore();
+	}
+	QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override
+	{
+		QPixmap result(size);
+		result.fill(Qt::transparent);
+		QPainter painter(&result);
+		paint(&painter, QRect(QPoint(), size), mode, state);
+		return result;
+	}
+
+private:
+	Kind kind_;
+};
+inline QIcon icon(Kind kind)
+{
+	return QIcon(new Engine(kind));
+}
+} // namespace DockIcons

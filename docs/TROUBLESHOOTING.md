@@ -1,0 +1,18 @@
+# Troubleshooting
+
+| Symptom | Check | Next action |
+| --- | --- | --- |
+| Dock is missing | OBS version, architecture and package type; **Docks → Recording Folder** | Restart OBS after installation. Check OBS's log for a plugin load error and confirm the [installation location](INSTALLATION.md). |
+| Replay does not restart | Replay Buffer enabled in OBS Output Settings; the dock's failure message; OBS output errors | Correct the output error, then start replay from OBS Controls. Recording intentionally stays stopped. |
+| Folder shows a cross | Drive connected, permissions, full path and OBS sandbox access | Reconnect the original drive, edit the preset, or choose another folder. A checkmark is a lightweight access indication, not a disk-space or recording guarantee. |
+| Folder shows a neutral indicator | First check for this destination is pending | Allow the check to finish. A slow filesystem can delay it; repeated failures back off to at most one routine check per 32 seconds. |
+| A preset cannot be saved | Highlighted cell and specific error in the editor | Use a unique name and a full path, or Browse to an existing folder. New or changed paths create missing folders when saved. |
+| A deleted preset folder is not recreated immediately | Original drive available and preset drive binding established | Background recovery waits for the next check. A missing legacy preset may need selecting once to confirm its drive. Use Choose folder to explicitly rebind a moved destination. |
+| Flatpak cannot access a folder | OBS's sandbox permissions | Grant OBS access to the specific destination through your Flatpak permission settings, then retry. Do not grant unrelated filesystem access. |
+| Installer reports access denied on an old `.pdb` | Whether the new DLL and `data` were installed and whether a legacy DLL remains | The debug-symbol file is not a loadable plugin. Check the new files against the extracted package. Retry cleanup from Administrator PowerShell if needed; preserve the backup. |
+
+The dock's failure messages can be dismissed. They return for a different problem; routine successful actions do not add status text. Preset editor **Save** saves all edits without changing the destination. **Save and use selected** saves all edits and applies the selected row; any invalid row must be fixed first.
+
+Save any replay footage you want to keep before changing destinations in automatic mode. Stopping replay discards unsaved footage. Canceling folder selection resumes replay on the original destination, while recording stays stopped.
+
+For a report, include plugin and OBS versions, operating system, package type, steps to reproduce and the relevant `[recording-folder-dock]` log entries. Review logs and screenshots for personal folder names or other private details before sharing. [Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues).
