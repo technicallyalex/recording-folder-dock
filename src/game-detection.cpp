@@ -67,7 +67,7 @@ GameSnapshot runningGames()
 		auto executable = QFileInfo(QFileInfo("/proc/" + pid + "/exe").symLinkTarget()).fileName();
 		// Proton/Wine shares a host loader; argv[0] identifies the actual Windows game.
 		QFile command("/proc/" + pid + "/cmdline");
-		if (command.open(QIODevice::ReadOnly)) {
+		if (executable.startsWith("wine", Qt::CaseInsensitive) && command.open(QIODevice::ReadOnly)) {
 			const auto first =
 				QString::fromLocal8Bit(command.read(4096).split('\0').value(0)).replace('\\', '/');
 			if (first.endsWith(".exe", Qt::CaseInsensitive))
