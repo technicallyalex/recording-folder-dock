@@ -17,6 +17,7 @@
 #include <QComboBox>
 #include <QAbstractItemView>
 #include <QTemporaryDir>
+#include <QToolTip>
 #include <cstdio>
 
 namespace {
@@ -120,6 +121,14 @@ int main(int argc, char **argv)
 	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
 	  dock.resize(captureWidth > 0 ? captureWidth : 300, 280);
 	  capture(&dock, "dock-compact");
+	  for (const auto &name : {"autoGamePreset", "automaticFolderChange"}) {
+		  auto *button = dock.findChild<QPushButton *>(name);
+		  QToolTip::showText(button->mapToGlobal(QPoint(0, 0)), button->toolTip(), button);
+		  for (auto *window : QApplication::topLevelWidgets())
+			  if (window->windowType() == Qt::ToolTip)
+				  ok = window->grab().save(output.filePath(QString::fromLatin1(name) + "-tooltip.png")) && ok;
+	  }
+	  QToolTip::hideText();
 	  std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(),
 		      dock.minimumSizeHint().width());
 	  dock.resize(520, 255);

@@ -146,11 +146,14 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	gameAuto_->setCheckable(true);
 	gameAuto_->setIcon(DockIcons::icon(DockIcons::Gamepad));
 	gameAuto_->setAccessibleName(tr("Auto-select linked game preset"));
+	gameAuto_->setAccessibleDescription(tr("Link a game executable in the preset editor (+). Auto selection uses the executable, not the preset name, and waits until recording stops. Replay changes follow Auto-stop / restart replay."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
-			? tr("Requires a game executable linked in the preset editor (+). Preset names can be anything; matching uses the executable, not the preset name. Recording is never stopped. Replay changes follow Auto-stop / restart replay; unsaved replay footage is discarded when it stops. Link games in the preset editor.")
-			: tr("Game detection is not available in this sandbox. Use native Windows or Linux OBS for game detection; manual presets still work."));
+			? QStringLiteral("<qt>%1<br><br>%2</qt>")
+				  .arg(tr("Link a game executable in Presets (+). Switches to its preset when the game runs; waits until recording stops.").toHtmlEscaped(),
+				       tr("Replay follows Auto-stop / restart replay. Save replay footage before switching.").toHtmlEscaped())
+			: QStringLiteral("<qt>%1</qt>").arg(tr("Game detection is unavailable in this sandbox. Use native Windows or Linux OBS; manual presets still work.").toHtmlEscaped()));
 	layout->addWidget(gameAuto_);
 	gameTimer_ = new QTimer(this);
 	gameTimer_->setInterval(2000);
@@ -175,7 +178,9 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
 	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
-	automatic_->setToolTip(tr("Choose folder stops recording and replay. Selecting a folder or canceling restarts replay. Recording stays stopped. Unsaved replay footage is discarded."));
+	automatic_->setToolTip(QStringLiteral("<qt>%1<br><br>%2</qt>")
+				       .arg(tr("Folder changes stop recording and replay. Only replay restarts, including after canceling the folder picker.").toHtmlEscaped(),
+					    tr("Unsaved replay footage is discarded. Save it before changing folders.").toHtmlEscaped()));
 	layout->addWidget(automatic_);
 	noticePanel_ = new QWidget(this);
 	noticePanel_->setObjectName("dockNotice");

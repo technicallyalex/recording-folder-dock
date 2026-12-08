@@ -16,6 +16,7 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QTemporaryDir>
+#include <QToolTip>
 #include <cstdio>
 #include <cstdlib>
 
@@ -609,6 +610,17 @@ int main(int argc, char **argv)
 		FolderDock dock(
 			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
 		auto *automaticGame = dock.findChild<QPushButton *>("autoGamePreset");
+		dock.show();
+		QToolTip::showText(dock.mapToGlobal(QPoint(0, 0)), automaticGame->toolTip(), automaticGame);
+		QWidget *tip = nullptr;
+		for (auto *window : QApplication::topLevelWidgets())
+			if (window->windowType() == Qt::ToolTip)
+				tip = window;
+		check(tip && tip->width() < 800 && tip->height() > automaticGame->fontMetrics().height() * 2,
+		      "game help renders as a compact multiline tooltip");
+		check(automaticGame->accessibleDescription().contains("waits until recording stops"),
+		      "game help exposes recording safety to assistive technology");
+		QToolTip::hideText();
 		auto scan = [&] {
 			tick += 2000;
 			QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
