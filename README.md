@@ -37,11 +37,13 @@ The active preset's missing folder is recreated in the background when its origi
 
 ## Automatic game presets
 
-On native Windows/Linux OBS, link games to presets:
+**One-time executable linking is required.** Preset names are only labels: a preset named “Evening clips” can be linked to `bf6.exe`. Auto mode matches that executable, not the game or preset name. It does not guess a folder from similar names.
+
+On native Windows/Linux OBS:
 
 1. Start the game, open **+**, and add a preset with a name and full destination path (for example `D:\Game Capture\Battlefield 6`).
 2. Select its row and click **Link running game…**, or enter the game's executable filename in **Game executable**. Choose the game, not its launcher. Leave this field blank for manual presets.
-3. Save, then enable **Auto-select game preset** in the dock.
+3. Save, then enable **Auto-select linked game preset** in the dock.
 
 Missing preset folders are created automatically. The mode remembers whether it is enabled. It waits for a stable match and **never stops an active recording**; changes wait until recording stops. Replay follows **Auto-stop / restart replay**: when that toggle is off, stop replay before the folder can change; when it is on, replay stops and restarts, discarding unsaved footage.
 

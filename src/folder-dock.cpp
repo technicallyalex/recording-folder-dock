@@ -106,12 +106,12 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(editPresets_);
 	layout->addLayout(locationsRow);
 	layout->addWidget(recents_);
-	gameAuto_ = new QCheckBox(tr("Auto-select game preset"), this);
+	gameAuto_ = new QCheckBox(tr("Auto-select linked game preset"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
-			? tr("Select linked game presets automatically. Recording is never stopped. Replay changes follow Auto-stop / restart replay; unsaved replay footage is discarded when it stops. Link games in the preset editor.")
+			? tr("Requires a game executable linked in the preset editor (+). Preset names can be anything; matching uses the executable, not the preset name. Recording is never stopped. Replay changes follow Auto-stop / restart replay; unsaved replay footage is discarded when it stops. Link games in the preset editor.")
 			: tr("Game detection is not available in this sandbox. Use native Windows or Linux OBS for game detection; manual presets still work."));
 	layout->addWidget(gameAuto_);
 	gameTimer_ = new QTimer(this);
