@@ -88,6 +88,7 @@ private:
 	QLabel *folderAccess_;
 	QWidget *noticePanel_;
 	QLabel *noticeLabel_;
+	QLabel *gameSetup_;
 	QString dismissedNotice_;
 	QPushButton *choose_;
 	QPushButton *open_;

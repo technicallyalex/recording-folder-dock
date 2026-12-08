@@ -141,20 +141,26 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(editPresets_);
 	layout->addLayout(locationsRow);
 	layout->addWidget(recents_);
-	gameAuto_ = new QPushButton(tr("Auto-select linked game"), this);
+	gameAuto_ = new QPushButton(tr("Auto-switch folder by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
 	gameAuto_->setIcon(DockIcons::icon(DockIcons::Gamepad));
-	gameAuto_->setAccessibleName(tr("Auto-select linked game preset"));
-	gameAuto_->setAccessibleDescription(tr("Link a game executable in the preset editor (+). Auto selection uses the executable, not the preset name, and waits until recording stops. Replay changes follow Auto-stop / restart replay."));
+	gameAuto_->setAccessibleName(tr("Auto-switch folder by game"));
+	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
 			? QStringLiteral("<qt>%1<br><br>%2</qt>")
-				  .arg(tr("Link a game executable in Presets (+). Switches to its preset when the game runs; waits until recording stops.").toHtmlEscaped(),
-				       tr("Replay follows Auto-stop / restart replay. Save replay footage before switching.").toHtmlEscaped())
+				  .arg(tr("Link a game to a preset in Presets (+). When that game runs, its folder becomes the recording destination. Folder changes wait until recording stops.").toHtmlEscaped(),
+				       tr("With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops.").toHtmlEscaped())
 			: QStringLiteral("<qt>%1</qt>").arg(tr("Game detection is unavailable in this sandbox. Use native Windows or Linux OBS; manual presets still work.").toHtmlEscaped()));
 	layout->addWidget(gameAuto_);
+	gameSetup_ = new QLabel(tr("No games linked. Open Presets (+), select a preset, then choose ‘Link running game…’."), this);
+	gameSetup_->setObjectName("gameSetupHelp");
+	gameSetup_->setWordWrap(true);
+	gameSetup_->setTextFormat(Qt::PlainText);
+	gameSetup_->hide();
+	layout->addWidget(gameSetup_);
 	gameTimer_ = new QTimer(this);
 	gameTimer_->setInterval(2000);
 	gameTimer_->setObjectName("gamePoll");
@@ -170,6 +176,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 			scanGames();
 		} else
 			gameTimer_->stop();
+		refresh();
 	});
 	connect(editPresets_, &QPushButton::clicked, this, &FolderDock::editPresets);
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
@@ -304,6 +311,13 @@ void FolderDock::refresh()
 	automatic_->setEnabled(!picker_ && operation_ == Operation::Idle);
 	gameAuto_->setEnabled((gameDetectionSupported() || bool(gameProbe_)) && !picker_ && !editor_ &&
 			      operation_ == Operation::Idle);
+	bool hasGameLink = false;
+	for (const auto &game : games_)
+		if (!game.trimmed().isEmpty()) {
+			hasGameLink = true;
+			break;
+		}
+	gameSetup_->setVisible(gameAuto_->isChecked() && !hasGameLink);
 	const bool checking = normalizedFolder(health_.path) != normalizedFolder(folder);
 	const bool accessible = !checking && health_.accessible;
 	folderAccess_->setProperty("available", accessible);

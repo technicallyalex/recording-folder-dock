@@ -583,6 +583,18 @@ int main(int argc, char **argv)
 		      "unsupported sandbox detection never matches");
 	}
 	const QString gamePreferences = temp.filePath("game-settings.ini");
+	{
+		FolderDock dock(nullptr, temp.filePath("unlinked-game.ini"), {}, true,
+				[] { return GameSnapshot{{}, true}; });
+		auto *button = dock.findChild<QPushButton *>("autoGamePreset");
+		auto *help = dock.findChild<QLabel *>("gameSetupHelp");
+		check(help->isHidden(), "game setup instructions stay hidden when automatic switching is off");
+		button->setChecked(true);
+		check(!help->isHidden() && help->text().contains("No games linked"),
+		      "enabling automatic switching without links explains setup");
+		button->setChecked(false);
+		check(help->isHidden(), "turning automatic switching off hides setup instructions");
+	}
 	const QString gameA = temp.filePath("auto/Game A");
 	const QString gameB = temp.filePath("auto/Game B");
 	{

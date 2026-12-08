@@ -164,14 +164,14 @@ void FolderDock::editPresets()
 	dialog->resize(820, 420);
 	auto *layout = new QVBoxLayout(dialog);
 	auto *help = new QLabel(
-		tr("Save keeps all edits and creates missing folders for new paths. “Save and use selected” also switches folders.\nAuto selection requires a linked executable. Preset names are just labels; unlinked presets stay manual."),
+		tr("Save keeps all edits and creates missing folders for new paths. “Save and use selected” also switches folders.\nLink the game’s executable, not its launcher, to switch folders automatically. Preset names don’t affect matching. Leave blank for manual selection."),
 		dialog);
 	help->setWordWrap(true);
 	layout->addWidget(help);
 	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 3, dialog);
 	table->setObjectName("presetTable");
 	table->setAccessibleName(tr("Recording folder presets"));
-	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Game executable\n(required for auto)")});
+	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Game executable\n(optional for auto-switching)")});
 	table->verticalHeader()->hide();
 	table->setCornerButtonEnabled(false);
 	table->horizontalHeader()->setStretchLastSection(false);
