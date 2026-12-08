@@ -47,7 +47,7 @@ The native suite checks notice visibility/dismissal, initial pending availabilit
 
 ## Game detection
 
-Windows enumerates executable names with Tool Help and prioritizes the foreground PID. Native Linux reads executable names from `/proc`; Wine/Proton argv[0] can identify `.exe` names. Flatpak host detection is deliberately disabled rather than escaping the sandbox. Process lists are transient; only explicitly configured executable names are persisted.
+Windows enumerates executable names with Tool Help and prioritizes the foreground PID. Native Linux reads executable names from `/proc`; Wine/Proton argv[0] can identify `.exe` names. Flatpak host detection is deliberately disabled rather than escaping the sandbox. Process lists and icon paths are transient; only explicitly configured executable names are persisted. The picker scan runs off the UI thread. Windows picker candidates need visible, titled, non-tool windows and exclude Windows-directory executables and system helpers. Native Linux filters other users and common system helpers; hidden games can be linked by filename. Picker filtering does not restrict background matching. Icons use the platform file-icon provider or theme, with a neutral controller fallback. Folder action buttons use short labels in narrow docks while keeping their full accessible names.
 
 A private worker scans at most once every two seconds when enabled. A stable match is required before selection. Matching is exact (case-insensitive on Windows). Ambiguous matches do not choose arbitrarily. The normal preset path/volume/write checks and replay workflow are reused, but automatic game changes never request recording stops, including when recording starts during replay shutdown. Game mappings and the opt-in setting are saved atomically with existing preferences. Tests inject process snapshots and a clock; real game/Proton/foreground behavior still needs desktop QA.
 
@@ -61,7 +61,7 @@ Replay and stop deadlines use an injected monotonic clock in tests. The UI tests
 
 ## Screenshots
 
-Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. Captures include the compact dock, failure message and preset-validation state. PNGs are written to `media/`; OBS settings are untouched. The harness uses a demonstration theme; OBS supplies the production theme. Set `RFD_SCREENSHOT_LIGHT=1` for light fixtures or `QT_SCALE_FACTOR=1.5` / `2` for scaling checks.
+Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. Captures include the compact dock, failure message and preset-validation state. PNGs are written to `media/`; OBS settings are untouched. The harness uses a demonstration theme; OBS supplies the production theme. Set `RFD_SCREENSHOT_LIGHT=1` for light fixtures or `QT_SCALE_FACTOR=1.5` / `2` for scaling checks. Set `RFD_CAPTURE_WIDTH=250` to exercise the narrowest supported dock.
 
 ## Release
 

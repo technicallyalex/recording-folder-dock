@@ -15,7 +15,6 @@
 #include "game-detection.hpp"
 
 class QMenu;
-class QCheckBox;
 class QDialog;
 
 class QFileDialog;
@@ -48,7 +47,7 @@ private:
 	void updatePresetMenu();
 	void scanGames();
 	void applyGameSnapshot(const GameSnapshot &snapshot);
-	QCheckBox *gameAuto_;
+	QPushButton *gameAuto_;
 	QTimer *gameTimer_;
 	QThreadPool gamePool_;
 	std::function<GameSnapshot()> gameProbe_;

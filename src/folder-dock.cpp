@@ -2,7 +2,8 @@
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
 #include <QAccessible>
-#include <QCheckBox>
+#include <QResizeEvent>
+#include <QStyleOptionButton>
 
 #include <util/config-file.h>
 #include <QApplication>
@@ -24,6 +25,40 @@
 #include <QVBoxLayout>
 
 namespace {
+// Keep full labels when space allows and explicit short labels in narrow OBS docks.
+class FolderActionButton final : public QPushButton {
+public:
+	FolderActionButton(const QString &full, const QString &compact, QWidget *parent)
+		: QPushButton(full, parent),
+		  full_(full),
+		  compact_(compact)
+	{
+		setAccessibleName(full);
+		setToolTip(full);
+	}
+	QSize minimumSizeHint() const override
+	{
+		auto result = QPushButton::minimumSizeHint();
+		result.setWidth(fontMetrics().horizontalAdvance(compact_) + iconSize().width() + 28);
+		return result;
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QPushButton::resizeEvent(event);
+		QStyleOptionButton option;
+		initStyleOption(&option);
+		const auto content = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+		const int room = content.width() - iconSize().width() - 14;
+		const auto label = fontMetrics().horizontalAdvance(full_) <= room ? full_ : compact_;
+		if (text() != label)
+			setText(label);
+	}
+
+private:
+	QString full_, compact_;
+};
 struct Destination {
 	const char *section;
 	const char *key;
@@ -75,10 +110,10 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	pathRow->addWidget(folderAccess_);
 	layout->addLayout(pathRow);
 	auto *buttons = new QHBoxLayout;
-	choose_ = new QPushButton(tr("Choose folder..."), this);
+	choose_ = new FolderActionButton(tr("Choose folder…"), tr("Choose…"), this);
 	choose_->setObjectName("chooseFolder");
 	choose_->setIcon(DockIcons::icon(DockIcons::Choose));
-	open_ = new QPushButton(tr("Open folder"), this);
+	open_ = new FolderActionButton(tr("Open folder"), tr("Open"), this);
 	open_->setIcon(DockIcons::icon(DockIcons::Open));
 	buttons->addWidget(choose_);
 	buttons->addWidget(open_);
@@ -106,8 +141,11 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(editPresets_);
 	layout->addLayout(locationsRow);
 	layout->addWidget(recents_);
-	gameAuto_ = new QCheckBox(tr("Auto-select linked game preset"), this);
+	gameAuto_ = new QPushButton(tr("Auto-select linked game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
+	gameAuto_->setCheckable(true);
+	gameAuto_->setIcon(DockIcons::icon(DockIcons::Gamepad));
+	gameAuto_->setAccessibleName(tr("Auto-select linked game preset"));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
@@ -118,7 +156,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	gameTimer_->setInterval(2000);
 	gameTimer_->setObjectName("gamePoll");
 	connect(gameTimer_, &QTimer::timeout, this, &FolderDock::scanGames);
-	connect(gameAuto_, &QCheckBox::toggled, this, [this](bool enabled) {
+	connect(gameAuto_, &QPushButton::toggled, this, [this](bool enabled) {
 		++gameScanGeneration_;
 		gameApplied_.clear();
 		gameCandidate_.clear();

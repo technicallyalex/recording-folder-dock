@@ -7,6 +7,8 @@
 struct RunningGame {
 	QString executable;
 	bool foreground = false;
+	QString imagePath;
+	bool userApplication = true;
 };
 struct GameSnapshot {
 	QList<RunningGame> processes;
@@ -17,7 +19,8 @@ struct GameMatch {
 	bool anyRunning = false;
 };
 QString gameExecutableKey(const QString &name);
-GameSnapshot runningGames();
+GameSnapshot runningGames(bool applicationsOnly = false);
+bool selectableGameApplication(const RunningGame &process);
 GameMatch matchGamePreset(const GameSnapshot &snapshot, const QList<QPair<QString, QString>> &presets,
 			  const QHash<QString, QString> &games);
 bool gameDetectionSupported();

@@ -2,8 +2,11 @@
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
 #include <QAccessible>
-#include <QCheckBox>
 #include <QComboBox>
+#include <QFileIconProvider>
+#include <QStyle>
+#include <QLineEdit>
+#include <QAbstractItemView>
 #include <QCompleter>
 #include <QMenu>
 #include <QPersistentModelIndex>
@@ -161,7 +164,7 @@ void FolderDock::editPresets()
 	dialog->resize(820, 420);
 	auto *layout = new QVBoxLayout(dialog);
 	auto *help = new QLabel(
-		tr("Save creates missing folders for new or changed paths.\n“Save and use selected” saves all edits and changes the destination. Auto mode requires a linked game executable. Preset names can be anything. Use Link running game or enter the executable filename; leave it blank for manual-only presets."),
+		tr("Save keeps all edits and creates missing folders for new paths. “Save and use selected” also switches folders.\nAuto selection requires a linked executable. Preset names are just labels; unlinked presets stay manual."),
 		dialog);
 	help->setWordWrap(true);
 	layout->addWidget(help);
@@ -183,6 +186,17 @@ void FolderDock::editPresets()
 		table->setItem(row, 2, new QTableWidgetItem(games_.value(locations_[row].first)));
 	}
 	layout->addWidget(table);
+	auto updateTooltips = [table] {
+		for (int row = 0; row < table->rowCount(); ++row)
+			for (int column = 0; column < table->columnCount(); ++column)
+				if (auto *item = table->item(row, column))
+					item->setToolTip("<qt>" + item->text().toHtmlEscaped() + "</qt>");
+	};
+	updateTooltips();
+	connect(table, &QTableWidget::itemChanged, dialog, [table](QTableWidgetItem *item) {
+		const QSignalBlocker block(table);
+		item->setToolTip("<qt>" + item->text().toHtmlEscaped() + "</qt>");
+	});
 	auto *add = new QPushButton(tr("Add preset"), dialog);
 	add->setObjectName("addPreset");
 	auto *remove = new QPushButton(tr("Remove selected"), dialog);
@@ -195,6 +209,7 @@ void FolderDock::editPresets()
 	tools->addWidget(browse);
 	auto *linkGame = new QPushButton(tr("Link running game…"), dialog);
 	linkGame->setObjectName("linkRunningGame");
+	linkGame->setIcon(DockIcons::icon(DockIcons::Gamepad));
 	linkGame->setToolTip(
 		tr("Link the game executable, not its launcher. You can also type the executable name in the table."));
 	tools->addWidget(linkGame);
@@ -205,48 +220,105 @@ void FolderDock::editPresets()
 		if (row < 0)
 			return;
 		const QPersistentModelIndex cell(table->model()->index(row, 2));
-		const auto snapshot = gameProbe_ ? gameProbe_() : runningGames();
 		auto *picker = new QDialog(dialog);
 		picker->setObjectName("runningGamePicker");
 		picker->setWindowTitle(tr("Link a running game"));
 		picker->setAttribute(Qt::WA_DeleteOnClose);
-		picker->resize(420, 160);
+		picker->resize(480, 180);
 		auto *layout = new QVBoxLayout(picker);
 		auto *help = new QLabel(
-			tr("Choose the game's executable, not Steam or another launcher. Only this executable name is saved."),
+			tr("Choose the game, not its launcher. Can't find it? Enter its executable filename in the preset table."),
 			picker);
 		help->setWordWrap(true);
 		layout->addWidget(help);
 		auto *list = new QComboBox(picker);
 		list->setObjectName("runningGameList");
 		list->setAccessibleName(tr("Running game executable"));
-		QStringList names;
-		for (const auto &process : snapshot.processes)
-			if (!names.contains(process.executable))
-				names.append(process.executable);
-		names.sort(Qt::CaseInsensitive);
-		list->addItems(names);
 		list->setEditable(true);
 		list->setInsertPolicy(QComboBox::NoInsert);
+		list->setMinimumContentsLength(28);
+		list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+		list->setMaxVisibleItems(12);
+		list->setIconSize(QSize(18, 18));
+		list->view()->setTextElideMode(Qt::ElideMiddle);
+		list->lineEdit()->setPlaceholderText(tr("Loading running applications…"));
 		list->completer()->setCaseSensitivity(Qt::CaseInsensitive);
+		list->setEnabled(false);
 		layout->addWidget(list);
-		if (names.isEmpty())
-			help->setText(tr(
-				"No running applications could be listed. You can enter the executable name directly in the preset table."));
 		auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, picker);
-		buttons->button(QDialogButtonBox::Ok)->setText(tr("Link game"));
-		buttons->button(QDialogButtonBox::Ok)->setEnabled(!names.isEmpty());
-		connect(list, &QComboBox::currentTextChanged, picker, [buttons, names](const QString &text) {
-			buttons->button(QDialogButtonBox::Ok)->setEnabled(names.contains(text));
-		});
+		auto *link = buttons->button(QDialogButtonBox::Ok);
+		link->setText(tr("Link game"));
+		link->setEnabled(false);
 		layout->addWidget(buttons);
+		connect(list, &QComboBox::currentTextChanged, picker, [list, link](const QString &text) {
+			link->setEnabled(list->findText(text, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
+		});
 		connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
-		connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, table, cell, names] {
-			if (!cell.isValid() || !names.contains(list->currentText()))
+		connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, table, cell] {
+			if (!cell.isValid() ||
+			    list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) < 0)
 				return;
-			table->model()->setData(cell, list->currentText());
+			table->model()->setData(
+				cell, list->itemText(list->findText(list->currentText(),
+								    Qt::MatchExactly | Qt::MatchCaseSensitive)));
 			picker->accept();
 		});
+		const QPointer<QDialog> guard(picker);
+		const auto populate = [guard, list, help, link, cell](const GameSnapshot &snapshot) {
+			if (!guard)
+				return;
+			QHash<QString, RunningGame> applications;
+			for (const auto &process : snapshot.processes) {
+				if (!selectableGameApplication(process))
+					continue;
+				const auto key = gameExecutableKey(process.executable);
+				if (!applications.contains(key) || process.foreground)
+					applications.insert(key, process);
+			}
+			auto keys = applications.keys();
+			keys.sort(Qt::CaseInsensitive);
+			QFileIconProvider provider;
+			int selected = -1;
+			for (const auto &key : keys) {
+				const auto process = applications.value(key);
+				QIcon icon;
+#ifndef Q_OS_WIN
+				icon = QIcon::fromTheme(QFileInfo(process.executable).baseName());
+#endif
+				if (icon.isNull() && !process.imagePath.isEmpty() &&
+				    !QDir::fromNativeSeparators(process.imagePath).startsWith("//"))
+					icon = provider.icon(QFileInfo(process.imagePath));
+				if (icon.isNull())
+					icon = DockIcons::icon(DockIcons::Gamepad);
+				list->addItem(icon, process.executable);
+				list->setItemData(list->count() - 1,
+						  "<qt>" + process.executable.toHtmlEscaped() + "</qt>",
+						  Qt::ToolTipRole);
+				if ((cell.isValid() && gameExecutableKey(cell.data().toString()) == key) ||
+				    (selected < 0 && process.foreground))
+					selected = list->count() - 1;
+			}
+			if (list->count() == 1)
+				selected = 0;
+			list->setEnabled(list->count() > 0);
+			list->lineEdit()->setPlaceholderText(tr("Type to find a running application…"));
+			list->setCurrentIndex(selected);
+			if (selected < 0)
+				list->clearEditText();
+			link->setEnabled(
+				list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
+			if (keys.isEmpty())
+				help->setText(tr(
+					"No selectable applications found. Start the game and reopen this picker, or enter its executable filename in the preset table."));
+		};
+		if (gameProbe_)
+			populate(gameProbe_());
+		else
+			gamePool_.start([this, populate] {
+				const auto snapshot = runningGames(true);
+				QMetaObject::invokeMethod(
+					this, [populate, snapshot] { populate(snapshot); }, Qt::QueuedConnection);
+			});
 		picker->open();
 	});
 	connect(browse, &QPushButton::clicked, dialog, [dialog, table] {

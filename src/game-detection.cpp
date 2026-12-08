@@ -4,6 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#ifdef Q_OS_LINUX
+#include <unistd.h>
+#endif
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <tlhelp32.h>
@@ -30,13 +33,64 @@ bool gameDetectionSupported()
 #endif
 }
 
-GameSnapshot runningGames()
+bool selectableGameApplication(const RunningGame &process)
+{
+	const auto name = gameExecutableKey(process.executable);
+	if (!process.userApplication || name.isEmpty() || name.startsWith('['))
+		return false;
+	static const QSet<QString> helpers{"system",
+					   "idle",
+					   "system idle process",
+					   "registry",
+					   "memory compression",
+					   "svchost.exe",
+					   "csrss.exe",
+					   "lsass.exe",
+					   "services.exe",
+					   "smss.exe",
+					   "wininit.exe",
+					   "winlogon.exe",
+					   "dwm.exe",
+					   "conhost.exe",
+					   "dllhost.exe",
+					   "runtimebroker.exe",
+					   "aggregatorhost.exe",
+					   "fontdrvhost.exe",
+					   "systemd",
+					   "dbus-daemon",
+					   "dbus-broker",
+					   "pipewire",
+					   "wireplumber",
+					   "pulseaudio",
+					   "ssh-agent",
+					   "gpg-agent"};
+	return !helpers.contains(name.toCaseFolded());
+}
+
+GameSnapshot runningGames(bool applicationsOnly)
 {
 	GameSnapshot result;
 	result.supported = gameDetectionSupported();
 	if (!result.supported)
 		return result;
 #ifdef Q_OS_WIN
+	QSet<DWORD> applicationPids;
+	if (applicationsOnly) {
+		EnumWindows(
+			[](HWND window, LPARAM data) -> BOOL {
+				if (!IsWindowVisible(window) || GetWindowTextLengthW(window) == 0 ||
+				    (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW))
+					return TRUE;
+				DWORD pid = 0;
+				GetWindowThreadProcessId(window, &pid);
+				reinterpret_cast<QSet<DWORD> *>(data)->insert(pid);
+				return TRUE;
+			},
+			reinterpret_cast<LPARAM>(&applicationPids));
+	}
+	wchar_t windowsDirectory[MAX_PATH]{};
+	GetWindowsDirectoryW(windowsDirectory, MAX_PATH);
+	const auto systemRoot = QDir::fromNativeSeparators(QString::fromWCharArray(windowsDirectory)) + '/';
 	DWORD foregroundPid = 0;
 	GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
 	HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -51,8 +105,29 @@ GameSnapshot runningGames()
 			if (entry.th32ProcessID == GetCurrentProcessId())
 				continue;
 			const auto name = QString::fromWCharArray(entry.szExeFile);
+			RunningGame process{name, entry.th32ProcessID == foregroundPid};
+			if (applicationsOnly) {
+				if (!applicationPids.contains(entry.th32ProcessID) ||
+				    !selectableGameApplication(process))
+					continue;
+				HANDLE handle =
+					OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+				if (!handle)
+					continue;
+				QString image(32768, Qt::Uninitialized);
+				DWORD size = DWORD(image.size());
+				const bool found = QueryFullProcessImageNameW(
+					handle, 0, reinterpret_cast<wchar_t *>(image.data()), &size);
+				CloseHandle(handle);
+				if (!found)
+					continue;
+				image.resize(int(size));
+				process.imagePath = QDir::fromNativeSeparators(image);
+				if (process.imagePath.startsWith(systemRoot, Qt::CaseInsensitive))
+					continue;
+			}
 			if (!name.isEmpty())
-				result.processes.append({name, entry.th32ProcessID == foregroundPid});
+				result.processes.append(process);
 		} while (Process32NextW(snapshot, &entry));
 	} else {
 		result.supported = false;
@@ -64,17 +139,27 @@ GameSnapshot runningGames()
 		pid.toULongLong(&numeric);
 		if (!numeric)
 			continue;
-		auto executable = QFileInfo(QFileInfo("/proc/" + pid + "/exe").symLinkTarget()).fileName();
+		if (applicationsOnly && QFileInfo("/proc/" + pid).ownerId() != uint(geteuid()))
+			continue;
+		QString imagePath = QFileInfo("/proc/" + pid + "/exe").symLinkTarget();
+		auto executable = QFileInfo(imagePath).fileName();
 		// Proton/Wine shares a host loader; argv[0] identifies the actual Windows game.
 		QFile command("/proc/" + pid + "/cmdline");
 		if (executable.startsWith("wine", Qt::CaseInsensitive) && command.open(QIODevice::ReadOnly)) {
 			const auto first =
 				QString::fromLocal8Bit(command.read(4096).split('\0').value(0)).replace('\\', '/');
-			if (first.endsWith(".exe", Qt::CaseInsensitive))
+			if (first.endsWith(".exe", Qt::CaseInsensitive)) {
 				executable = QFileInfo(first).fileName();
+				imagePath = QFileInfo(first).isAbsolute() && QFileInfo(first).exists() ? first
+												       : QString();
+			}
 		}
+		RunningGame process{executable, false, imagePath};
+		if (applicationsOnly && (!selectableGameApplication(process) || imagePath.startsWith("/usr/libexec/") ||
+					 imagePath.startsWith("/usr/lib/systemd/")))
+			continue;
 		if (!executable.isEmpty())
-			result.processes.append({executable, false});
+			result.processes.append(process);
 	}
 #endif
 	return result;

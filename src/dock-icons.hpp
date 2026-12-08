@@ -7,7 +7,7 @@
 #include <QPalette>
 
 namespace DockIcons {
-enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending };
+enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad };
 class Engine final : public QIconEngine {
 public:
 	explicit Engine(Kind kind) : kind_(kind) {}
@@ -75,6 +75,13 @@ public:
 			path({{6, 6}, {7, 21}, {17, 21}, {18, 6}});
 			path({{10, 10}, {10, 17}});
 			path({{14, 10}, {14, 17}});
+			break;
+		case Gamepad:
+			p->drawRoundedRect(QRectF(2, 6, 20, 12), 4, 4);
+			path({{6, 12}, {12, 12}});
+			path({{9, 9}, {9, 15}});
+			p->drawEllipse(QPointF(16, 10), .7, .7);
+			p->drawEllipse(QPointF(19, 13), .7, .7);
 			break;
 		case Check:
 			path({{4, 13}, {10, 19}, {21, 5}});

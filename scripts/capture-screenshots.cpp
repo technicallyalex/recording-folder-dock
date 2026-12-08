@@ -14,6 +14,8 @@
 #include <QSettings>
 #include <QLabel>
 #include <QTableWidget>
+#include <QComboBox>
+#include <QAbstractItemView>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -99,53 +101,74 @@ int main(int argc, char **argv)
   }
   bool ok = true;
   {
-    FolderDock dock(nullptr, settingsFile, {}, true);
-    dock.resize(520, 255);
-    dock.show();
-    QApplication::processEvents();
-    dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
-    auto capture = [&output, &ok](QWidget *widget, const QString &name) {
-      QApplication::processEvents();
-      ok = widget->grab().save(output.filePath(name + ".png")) && ok;
-    };
-    capture(&dock, "dock");
-    dock.resize(300, 280);
-    capture(&dock, "dock-compact");
-    std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(), dock.minimumSizeHint().width());
-    dock.resize(520, 255);
-    auto *notice = dock.findChild<QWidget *>("dockNotice");
-    dock.findChild<QLabel *>("dockNoticeText")
-	    ->setText("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
-    notice->show();
-    dock.resize(520, 350);
-    capture(&dock, "dock-error");
-    notice->hide();
-    dock.resize(520, 255);
-    auto *recent = dock.findChild<QPushButton *>("recents")->menu();
-    QMetaObject::invokeMethod(recent, "aboutToShow");
-    recent->ensurePolished();
-    recent->resize(recent->sizeHint());
-    capture(recent, "recents");
-    auto *presets = dock.findChild<QPushButton *>("presets")->menu();
-    QMetaObject::invokeMethod(presets, "aboutToShow");
-    presets->ensurePolished();
-    presets->resize(presets->sizeHint());
-    capture(presets, "preset-menu");
-    dock.findChild<QPushButton *>("editPresets")->click();
-    auto *editor = dock.findChild<QDialog *>("presetEditor");
-    if (!editor) return 1;
-    editor->resize(700, 390);
-    capture(editor, "presets");
-    auto *table = editor->findChild<QTableWidget *>("presetTable");
-    table->item(2, 1)->setText("Tutorials");
-    editor->findChild<QPushButton *>("usePreset")->click();
-    capture(editor, "preset-validation");
-    editor->reject();
-    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
-    dock.refresh();
-    dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators("E:/Game Capture/Offline drive"));
-    capture(&dock, "unavailable");
+	  FolderDock dock(nullptr, settingsFile, {}, true, [] {
+		  return GameSnapshot{{{"[System Process]", false},
+				       {"svchost.exe", false},
+				       {"ExampleGame.exe", false},
+				       {"AnotherGame.exe", false}},
+				      true};
+	  });
+	  dock.resize(520, 255);
+	  dock.show();
+	  QApplication::processEvents();
+	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
+	  auto capture = [&output, &ok](QWidget *widget, const QString &name) {
+		  QApplication::processEvents();
+		  ok = widget->grab().save(output.filePath(name + ".png")) && ok;
+	  };
+	  capture(&dock, "dock");
+	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 280);
+	  capture(&dock, "dock-compact");
+	  std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(),
+		      dock.minimumSizeHint().width());
+	  dock.resize(520, 255);
+	  auto *notice = dock.findChild<QWidget *>("dockNotice");
+	  dock.findChild<QLabel *>("dockNoticeText")
+		  ->setText("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
+	  notice->show();
+	  dock.resize(520, 350);
+	  capture(&dock, "dock-error");
+	  notice->hide();
+	  dock.resize(520, 255);
+	  auto *recent = dock.findChild<QPushButton *>("recents")->menu();
+	  QMetaObject::invokeMethod(recent, "aboutToShow");
+	  recent->ensurePolished();
+	  recent->resize(recent->sizeHint());
+	  capture(recent, "recents");
+	  auto *presets = dock.findChild<QPushButton *>("presets")->menu();
+	  QMetaObject::invokeMethod(presets, "aboutToShow");
+	  presets->ensurePolished();
+	  presets->resize(presets->sizeHint());
+	  capture(presets, "preset-menu");
+	  dock.findChild<QPushButton *>("editPresets")->click();
+	  auto *editor = dock.findChild<QDialog *>("presetEditor");
+	  if (!editor)
+		  return 1;
+	  editor->resize(700, 390);
+	  capture(editor, "presets");
+	  editor->findChild<QPushButton *>("linkRunningGame")->click();
+	  auto *gamePicker = editor->findChild<QDialog *>("runningGamePicker");
+	  if (!gamePicker)
+		  return 1;
+	  capture(gamePicker, "game-picker");
+	  auto *applicationList = gamePicker->findChild<QComboBox *>("runningGameList");
+	  applicationList->showPopup();
+	  capture(applicationList->view(), "game-applications");
+	  applicationList->hidePopup();
+	  gamePicker->reject();
+	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	  auto *table = editor->findChild<QTableWidget *>("presetTable");
+	  table->item(2, 1)->setText("Tutorials");
+	  editor->findChild<QPushButton *>("usePreset")->click();
+	  capture(editor, "preset-validation");
+	  editor->reject();
+	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	  config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
+	  dock.refresh();
+	  dock.findChild<QLineEdit *>("recordingFolderPath")
+		  ->setText(QDir::toNativeSeparators("E:/Game Capture/Offline drive"));
+	  capture(&dock, "unavailable");
   }
   config_close(profile);
   return ok ? 0 : 1;

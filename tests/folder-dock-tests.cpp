@@ -2,7 +2,6 @@
 #include "folder-dock.hpp"
 #include <util/config-file.h>
 #include <QApplication>
-#include <QCheckBox>
 #include <QSettings>
 #include <QComboBox>
 #include <QMenu>
@@ -609,7 +608,7 @@ int main(int argc, char **argv)
 		replay = false;
 		FolderDock dock(
 			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
-		auto *automaticGame = dock.findChild<QCheckBox *>("autoGamePreset");
+		auto *automaticGame = dock.findChild<QPushButton *>("autoGamePreset");
 		auto scan = [&] {
 			tick += 2000;
 			QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
@@ -699,7 +698,7 @@ int main(int argc, char **argv)
 			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
 		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
 		const int beforeStopRecord = stopRecordingCalls, beforeStopReplay = stopReplayCalls;
-		dock.findChild<QCheckBox *>("autoGamePreset")->setChecked(true);
+		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
 		tick += 2000;
 		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
 		check(stopReplayCalls == beforeStopReplay + 1, "game switch can stop replay when auto-stop is enabled");
@@ -713,7 +712,39 @@ int main(int argc, char **argv)
 		replay = false;
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
-		dock.findChild<QCheckBox *>("autoGamePreset")->setChecked(false);
+		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(false);
+	}
+	{
+		check(!selectableGameApplication({"[System Process]", false}), "picker excludes system placeholders");
+		check(!selectableGameApplication({"svchost.exe", false}), "picker excludes Windows service hosts");
+		check(!selectableGameApplication({"Game.exe", false, {}, false}),
+		      "picker respects non-application metadata");
+		check(selectableGameApplication({"Game.exe", false}), "picker retains normal game executables");
+		GameSnapshot snapshot{{{"[System Process]", false}, {"svchost.exe", false}, {"Game.exe", false}}, true};
+		FolderDock dock(nullptr, {}, {}, true, [&snapshot] { return snapshot; });
+		auto *gameButton = dock.findChild<QPushButton *>("autoGamePreset");
+		check(gameButton && gameButton->isCheckable() && !gameButton->icon().isNull(),
+		      "game auto is a checkable button with a controller icon");
+		dock.resize(250, 320);
+		dock.show();
+		QApplication::processEvents();
+		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
+		check(!choose->text().isEmpty() && choose->accessibleName().contains("folder"),
+		      "narrow folder action retains its full accessible label");
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		editor->findChild<QPushButton *>("addPreset")->click();
+		editor->findChild<QPushButton *>("linkRunningGame")->click();
+		auto *picker = editor->findChild<QDialog *>("runningGamePicker");
+		auto *list = picker->findChild<QComboBox *>("runningGameList");
+		check(list->count() == 1 && list->itemText(0) == "Game.exe",
+		      "picker lists applications without system entries");
+		check(!list->itemIcon(0).isNull(), "picker supplies an application or fallback icon");
+		check(picker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled(),
+		      "filtered single application is linkable");
+		picker->reject();
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);
