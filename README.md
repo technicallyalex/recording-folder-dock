@@ -35,6 +35,20 @@ A checkmark means the folder reports read/write access; a cross means it is unav
 
 The active preset's missing folder is recreated in the background when its original drive is available. Recovery can take longer after repeated failures. Folder changes belong to the active OBS profile; presets, recents and the toggle are shared. Existing recordings stay where they are. Simple, Advanced Standard and Custom FFmpeg **Output to File** are supported.
 
+## Automatic game presets
+
+On native Windows/Linux OBS, link games to presets:
+
+1. Start the game, open **+**, and add a preset with a name and full destination path (for example `D:\Game Capture\Battlefield 6`).
+2. Select its row and click **Link running game…**, or enter the game's executable filename in **Game executable**. Choose the game, not its launcher. Leave this field blank for manual presets.
+3. Save, then enable **Auto-select game preset** in the dock.
+
+Missing preset folders are created automatically. The mode remembers whether it is enabled. It waits for a stable match and **never stops an active recording**; changes wait until recording stops. Replay follows **Auto-stop / restart replay**: when that toggle is off, stop replay before the folder can change; when it is on, replay stops and restarts, discarding unsaved footage.
+
+Windows prefers a linked foreground game. If only one linked game is running, it can select that preset even while OBS is in front. With multiple linked games and no clear foreground match, the current folder stays unchanged. Native Linux uses running executable names; multiple matches wait for ambiguity to clear. Closing a game keeps the last destination. A manual folder change is respected until another game is selected or all linked games have exited.
+
+Detection polls locally about every two seconds. It saves only your chosen executable names, not a process inventory. It does not identify games from a database, launch games, or read game memory. Proton/Wine executable identification is best-effort. **Flatpak cannot inspect host games; auto mode is unavailable there.** Manual presets remain supported.
+
 ## Need help?
 
 [Dock missing, replay not restarting or folder unavailable](docs/TROUBLESHOOTING.md) · [Installation and migration](docs/INSTALLATION.md) · [Development](docs/DEVELOPMENT.md)

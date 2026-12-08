@@ -90,6 +90,8 @@ int main(int argc, char **argv)
     for (int i = 0; i < names.size(); ++i) {
       settings.setArrayIndex(i);
       settings.setValue("name", names[i]);
+      if (i == 0)
+	      settings.setValue("game", "ExampleGame.exe");
       settings.setValue("path", i == 0 ? current : QDir(sampleRoot).filePath(names[i]));
     }
     settings.endArray();

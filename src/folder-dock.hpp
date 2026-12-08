@@ -12,8 +12,10 @@
 #include <QHash>
 #include <QThreadPool>
 #include "folder-health.hpp"
+#include "game-detection.hpp"
 
 class QMenu;
+class QCheckBox;
 class QDialog;
 
 class QFileDialog;
@@ -26,22 +28,38 @@ class QTimer;
 class FolderDock final : public QWidget {
 public:
 	explicit FolderDock(QWidget *parent = nullptr, const QString &settingsFile = {},
-		std::function<qint64()> clock = {}, bool synchronousChecks = false);
+			    std::function<qint64()> clock = {}, bool synchronousChecks = false,
+			    std::function<GameSnapshot()> gameProbe = {});
 	~FolderDock() override;
 	bool applyFolder(const QString &folder, QString &error);
 	void refresh();
 
 private:
 	static void onEvent(obs_frontend_event event, void *data);
-	void chooseFolder(const QString &folder = {}, bool createMissing = false);
+	void chooseFolder(const QString &folder = {}, bool createMissing = false, bool gameSelection = false);
 	void selectDestination();
 	void finishSelection(const QString &folder);
 	void editPresets();
 	void loadLocations();
 	bool saveLocations(const QList<QPair<QString, QString>> *candidate = nullptr,
-		const QHash<QString, FolderVolume> *bindings = nullptr);
+			   const QHash<QString, FolderVolume> *bindings = nullptr,
+			   const QHash<QString, QString> *games = nullptr);
 	void updateLocations();
 	void updatePresetMenu();
+	void scanGames();
+	void applyGameSnapshot(const GameSnapshot &snapshot);
+	QCheckBox *gameAuto_;
+	QTimer *gameTimer_;
+	QThreadPool gamePool_;
+	std::function<GameSnapshot()> gameProbe_;
+	bool gameScanPending_ = false;
+	unsigned long long gameScanGeneration_ = 0;
+	bool gameChange_ = false;
+	QHash<QString, QString> games_;
+	QString gameCandidate_;
+	QString gameApplied_;
+	qint64 gameCandidateSince_ = 0;
+	qint64 gameRetryAt_ = 0;
 	void rememberFolder(const QString &folder);
 	void maintainPresetFolder(const QString &folder);
 	void invalidateFolderHealth();

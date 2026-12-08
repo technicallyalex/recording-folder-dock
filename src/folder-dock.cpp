@@ -2,6 +2,7 @@
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
 #include <QAccessible>
+#include <QCheckBox>
 
 #include <util/config-file.h>
 #include <QApplication>
@@ -45,13 +46,18 @@ Destination destination(config_t *config)
 }
 } // namespace
 
-FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::function<qint64()> clock, bool synchronousChecks)
-	: QWidget(parent), clock_(std::move(clock)), synchronousChecks_(synchronousChecks)
+FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::function<qint64()> clock,
+		       bool synchronousChecks, std::function<GameSnapshot()> gameProbe)
+	: QWidget(parent),
+	  gameProbe_(std::move(gameProbe)),
+	  clock_(std::move(clock)),
+	  synchronousChecks_(synchronousChecks)
 {
 	if (!settingsFile.isEmpty())
 		settings_ = std::make_unique<QSettings>(settingsFile, QSettings::IniFormat);
 	lifetime_.start();
 	healthPool_.setMaxThreadCount(1);
+	gamePool_.setMaxThreadCount(1);
 	setMinimumWidth(250);
 	folderWatcher_ = new QFileSystemWatcher(this);
 	connect(folderWatcher_, &QFileSystemWatcher::directoryChanged, this, [this] { nextHealthCheck_ = 0; refresh(); });
@@ -100,6 +106,30 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(editPresets_);
 	layout->addLayout(locationsRow);
 	layout->addWidget(recents_);
+	gameAuto_ = new QCheckBox(tr("Auto-select game preset"), this);
+	gameAuto_->setObjectName("autoGamePreset");
+	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
+	gameAuto_->setToolTip(
+		gameAuto_->isEnabled()
+			? tr("Select linked game presets automatically. Recording is never stopped. Replay changes follow Auto-stop / restart replay; unsaved replay footage is discarded when it stops. Link games in the preset editor.")
+			: tr("Game detection is not available in this sandbox. Use native Windows or Linux OBS for game detection; manual presets still work."));
+	layout->addWidget(gameAuto_);
+	gameTimer_ = new QTimer(this);
+	gameTimer_->setInterval(2000);
+	gameTimer_->setObjectName("gamePoll");
+	connect(gameTimer_, &QTimer::timeout, this, &FolderDock::scanGames);
+	connect(gameAuto_, &QCheckBox::toggled, this, [this](bool enabled) {
+		++gameScanGeneration_;
+		gameApplied_.clear();
+		gameCandidate_.clear();
+		gameRetryAt_ = 0;
+		saveLocations();
+		if (enabled && gameAuto_->isEnabled()) {
+			gameTimer_->start();
+			scanGames();
+		} else
+			gameTimer_->stop();
+	});
 	connect(editPresets_, &QPushButton::clicked, this, &FolderDock::editPresets);
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
 	connect(presetMenu_, &QMenu::aboutToShow, this, &FolderDock::updatePresetMenu);
@@ -138,7 +168,13 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 			operation_ = Operation::Idle;
 			automaticChange_ = false;
 			blog(LOG_WARNING, "[recording-folder-dock] Output stop timed out");
-			notice_ = tr("OBS has not finished stopping. No folder was changed; try again once outputs stop.");
+			if (gameChange_) {
+				gameApplied_.clear();
+				gameChange_ = false;
+				gameRetryAt_ = now() + 10000;
+			}
+			notice_ = tr(
+				"OBS has not finished stopping. No folder was changed; try again once outputs stop.");
 		} else {
 			continueFolderChange();
 		}
@@ -148,6 +184,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	});
 	layout->addStretch();
 	loadLocations();
+	if (gameAuto_->isChecked() && gameAuto_->isEnabled())
+		gameTimer_->start();
 	connect(choose_, &QPushButton::clicked, this, [this] { chooseFolder(); });
 	connect(open_, &QPushButton::clicked, this, [this] {
 		if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path_->text())))
@@ -167,6 +205,7 @@ FolderDock::~FolderDock()
 {
 	shuttingDown_ = true;
 	if (healthCancel_) healthCancel_->store(true);
+	gamePool_.waitForDone();
 	healthPool_.waitForDone(); // Drain plugin code before OBS unloads the module.
 	obs_frontend_remove_event_callback(onEvent, this);
 	// Close dialogs while our state still exists; their destruction callbacks refresh the dock.
@@ -220,6 +259,8 @@ void FolderDock::refresh()
 	recents_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	presets_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	automatic_->setEnabled(!picker_ && operation_ == Operation::Idle);
+	gameAuto_->setEnabled((gameDetectionSupported() || bool(gameProbe_)) && !picker_ && !editor_ &&
+			      operation_ == Operation::Idle);
 	const bool checking = normalizedFolder(health_.path) != normalizedFolder(folder);
 	const bool accessible = !checking && health_.accessible;
 	folderAccess_->setProperty("available", accessible);
@@ -377,7 +418,7 @@ bool FolderDock::applyFolder(const QString &folder, QString &error)
 	return true;
 }
 
-void FolderDock::chooseFolder(const QString &folder, bool createMissing)
+void FolderDock::chooseFolder(const QString &folder, bool createMissing, bool gameSelection)
 {
 	if (!unavailableReason(automatic_->isChecked()).isEmpty() || picker_ || operation_ != Operation::Idle)
 		return;
@@ -405,6 +446,7 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing)
 		refresh();
 		return;
 	}
+	gameChange_ = gameSelection;
 	pendingFolder_ = folder;
 	automaticChange_ = automatic_->isChecked();
 	if (!automaticChange_) {
@@ -425,8 +467,17 @@ void FolderDock::continueFolderChange()
 {
 	if (operation_ != Operation::Stopping)
 		return;
+	if (gameChange_ && (recordingBusy_ || obs_frontend_recording_active())) {
+		operation_ = Operation::Idle;
+		automaticChange_ = false;
+		gameChange_ = false;
+		pendingFolder_.clear();
+		gameApplied_.clear();
+		refresh();
+		return;
+	}
 	// A second stop request during finalization can force-stop/truncate a recording.
-	if (!stopRecordingRequested_ && !recordingStopping_ && obs_frontend_recording_active()) {
+	if (!gameChange_ && !stopRecordingRequested_ && !recordingStopping_ && obs_frontend_recording_active()) {
 		stopRecordingRequested_ = true;
 		obs_frontend_recording_stop();
 	}
@@ -439,6 +490,11 @@ void FolderDock::continueFolderChange()
 		return;
 	operation_ = Operation::Idle;
 	if (!unavailableReason().isEmpty()) {
+		if (gameChange_) {
+			gameApplied_.clear();
+			gameChange_ = false;
+			gameRetryAt_ = now() + 10000;
+		}
 		automaticChange_ = false;
 		refresh();
 		return;
@@ -462,10 +518,15 @@ void FolderDock::finishSelection(const QString &folder)
 	QString error;
 	if (!applyFolder(folder, error)) {
 		notice_ = error;
+		if (gameChange_) {
+			gameApplied_.clear();
+			gameRetryAt_ = now() + 10000;
+		}
 	} else if (automaticChange_) {
 		beginReplayRestart();
 	}
 	automaticChange_ = false;
+	gameChange_ = false;
 	refresh();
 }
 
@@ -614,9 +675,12 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		if (dock->healthCancel_) dock->healthCancel_->store(true);
 		dock->operation_ = Operation::Idle;
 		dock->automaticChange_ = false;
+		dock->gameChange_ = false;
 		dock->notice_.clear();
 		dock->profileChanging_ = true;
 		++dock->profileRevision_;
+		dock->gameApplied_.clear();
+		dock->gameCandidate_.clear();
 		if (dock->picker_)
 			dock->picker_->reject();
 		break;
@@ -624,6 +688,8 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		dock->nextHealthCheck_ = 0;
 		dock->profileChanging_ = false;
 		++dock->profileRevision_;
+		dock->gameApplied_.clear();
+		dock->gameCandidate_.clear();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		dock->operation_ = Operation::Idle;
@@ -638,4 +704,77 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 	dock->refresh();
 	if (dock->operation_ == Operation::Stopping)
 		QTimer::singleShot(0, dock, &FolderDock::continueFolderChange);
+}
+
+void FolderDock::scanGames()
+{
+	if (shuttingDown_ || profileChanging_ || !gameAuto_->isChecked() || !gameAuto_->isEnabled() || gameScanPending_)
+		return;
+	bool linked = false;
+	for (const auto &game : games_)
+		if (!game.trimmed().isEmpty()) {
+			linked = true;
+			break;
+		}
+	if (!linked)
+		return;
+	if (gameProbe_) {
+		applyGameSnapshot(gameProbe_());
+		return;
+	}
+	gameScanPending_ = true;
+	const auto revision = profileRevision_;
+	const auto generation = gameScanGeneration_;
+	gamePool_.start([this, revision, generation] {
+		const auto snapshot = runningGames();
+		QMetaObject::invokeMethod(
+			this,
+			[this, revision, generation, snapshot] {
+				gameScanPending_ = false;
+				if (!shuttingDown_ && revision == profileRevision_ &&
+				    generation == gameScanGeneration_ && gameAuto_->isChecked())
+					applyGameSnapshot(snapshot);
+			},
+			Qt::QueuedConnection);
+	});
+}
+
+void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
+{
+	if (!snapshot.supported)
+		return;
+	const auto match = matchGamePreset(snapshot, locations_, games_);
+	if (match.preset < 0) {
+		gameCandidate_.clear();
+		if (!match.anyRunning)
+			gameApplied_.clear();
+		return;
+	}
+	const auto preset = locations_[match.preset];
+	const QString key = preset.first + QChar(0x1f) + normalizedFolder(preset.second);
+	if (key != gameCandidate_) {
+		gameCandidate_ = key;
+		gameCandidateSince_ = now();
+		return;
+	}
+	// Require two stable observations, never cut a recording, and respect manual override
+	// until another linked game becomes active or all linked games have exited.
+	if (now() - gameCandidateSince_ < 1500 || now() < gameRetryAt_ || key == gameApplied_ || recordingBusy_ ||
+	    obs_frontend_recording_active() || operation_ != Operation::Idle || picker_ || editor_ ||
+	    !unavailableReason(automatic_->isChecked()).isEmpty())
+		return;
+	auto *config = obs_frontend_get_profile_config();
+	if (!config)
+		return;
+	const auto target = destination(config);
+	gameApplied_ = key;
+	if (normalizedFolder(value(config, target.section, target.key)) == normalizedFolder(preset.second))
+		return;
+	chooseFolder(preset.second, true, true);
+	// Preflight failures happen before the asynchronous stop/apply workflow.
+	if (operation_ == Operation::Idle &&
+	    normalizedFolder(value(config, target.section, target.key)) != normalizedFolder(preset.second)) {
+		gameApplied_.clear();
+		gameRetryAt_ = now() + 10000;
+	}
 }

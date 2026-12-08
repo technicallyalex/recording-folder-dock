@@ -2,6 +2,9 @@
 #include "folder-dock.hpp"
 #include <util/config-file.h>
 #include <QApplication>
+#include <QCheckBox>
+#include <QSettings>
+#include <QComboBox>
 #include <QMenu>
 #include <QDialogButtonBox>
 #include <QTableWidget>
@@ -556,6 +559,161 @@ int main(int argc, char **argv)
 		FolderDock dock(nullptr, {}, {}, false);
 		check(dock.findChild<QLabel *>("folderAccess")->property("checking").toBool(),
 		      "new asynchronous check starts in a neutral pending state");
+	}
+	{
+		const auto observed = runningGames();
+		check(observed.supported == gameDetectionSupported(),
+		      "native process collector reports sandbox support correctly");
+		if (observed.supported)
+			check(!observed.processes.isEmpty(), "native process collector can enumerate executables");
+		const QList<QPair<QString, QString>> presets{{"A", "pathA"}, {"B", "pathB"}};
+		const QHash<QString, QString> games{{"A", "GameA.exe"}, {"B", "GameB.exe"}};
+		check(matchGamePreset({{{"Other.exe", true}}, true}, presets, games).preset == -1,
+		      "unlinked applications do not select presets");
+		check(matchGamePreset({{{"GameA.exe", false}}, true}, presets, games).preset == 0,
+		      "one linked running game is selected");
+		check(matchGamePreset({{{"GameA.exe", false}, {"GameB.exe", false}}, true}, presets, games).preset ==
+			      -1,
+		      "ambiguous games never select an arbitrary preset");
+		check(matchGamePreset({{{"GameA.exe", false}, {"GameB.exe", true}}, true}, presets, games).preset == 1,
+		      "foreground linked game wins");
+		check(matchGamePreset({{{"GameA.exe", false}, {"GameA.exe", false}}, true}, presets, games).preset == 0,
+		      "duplicate process instances are one match");
+		check(matchGamePreset({{{"GameA.exe", true}}, false}, presets, games).preset == -1,
+		      "unsupported sandbox detection never matches");
+	}
+	const QString gamePreferences = temp.filePath("game-settings.ini");
+	const QString gameA = temp.filePath("auto/Game A");
+	const QString gameB = temp.filePath("auto/Game B");
+	{
+		QSettings settings(gamePreferences, QSettings::IniFormat);
+		settings.beginWriteArray("presets", 2);
+		settings.setArrayIndex(0);
+		settings.setValue("name", "A");
+		settings.setValue("path", gameA);
+		settings.setValue("game", "GameA.exe");
+		settings.setArrayIndex(1);
+		settings.setValue("name", "B");
+		settings.setValue("path", gameB);
+		settings.setValue("game", "GameB.exe");
+		settings.endArray();
+		settings.sync();
+	}
+	{
+		config_set_string(profile, "Output", "Mode", "Simple");
+		config_set_string(profile, "SimpleOutput", "FilePath",
+				  QDir::toNativeSeparators(temp.path()).toUtf8().constData());
+		GameSnapshot snapshot{{{"GameA.exe", false}}, true};
+		qint64 tick = 0;
+		recording = false;
+		replay = false;
+		FolderDock dock(
+			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
+		auto *automaticGame = dock.findChild<QCheckBox *>("autoGamePreset");
+		auto scan = [&] {
+			tick += 2000;
+			QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		};
+		check(!automaticGame->isChecked(), "game auto mode defaults off");
+		automaticGame->setChecked(true);
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
+		      "game match must stabilize before switching");
+		const int stopBefore = stopRecordingCalls;
+		scan();
+		check(QDir(gameA).exists() && get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "linked game creates and selects its preset folder");
+		check(stopRecordingCalls == stopBefore, "game selection does not stop recordings");
+		check(dock.applyFolder(temp.path(), error), "manual output override succeeds");
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
+		      "same game does not undo a manual override");
+		recording = true;
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTED);
+		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		snapshot = {{{"GameB.exe", true}}, true};
+		scan();
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()) &&
+			      stopRecordingCalls == stopBefore,
+		      "new game waits during recording even with auto-stop enabled");
+		recording = false;
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameB),
+		      "pending game is selected after recording stops");
+		replay = true;
+		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
+		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(false);
+		snapshot = {{{"GameA.exe", true}}, true};
+		scan();
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameB),
+		      "active replay blocks automatic switching when auto-stop is off");
+		replay = false;
+		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "auto game switches once replay is stopped");
+		QSettings saved(gamePreferences, QSettings::IniFormat);
+		check(saved.value("autoGame").toBool(), "game auto mode persists");
+		saved.beginReadArray("presets");
+		saved.setArrayIndex(0);
+		check(saved.value("game").toString() == "GameA.exe", "unrelated preference saves retain game bindings");
+		saved.endArray();
+		// Editor changes remain staged until Save, including a link from the detected list.
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		check(table->columnCount() == 3 && table->item(0, 2)->text() == "GameA.exe",
+		      "editor displays saved game associations");
+		table->setCurrentCell(1, 2);
+		editor->findChild<QPushButton *>("linkRunningGame")->click();
+		auto *picker = editor->findChild<QDialog *>("runningGamePicker");
+		check(picker && picker->findChild<QComboBox *>("runningGameList")->count() == 1,
+		      "running game picker lists injected executable");
+		picker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+		check(table->item(1, 2)->text() == "GameA.exe",
+		      "linking a detected executable updates the selected preset row");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		editor->findChild<QPushButton *>("usePreset")->click();
+		check(table->currentRow() == 1 && table->currentColumn() == 2 &&
+			      !editor->findChild<QLabel *>("presetError")->text().isEmpty(),
+		      "duplicate game association focuses executable cell");
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		automaticGame->setChecked(false);
+		snapshot = {{{"GameB.exe", true}}, true};
+		scan();
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "disabled auto mode does not change paths");
+	}
+	{
+		config_set_string(profile, "SimpleOutput", "FilePath",
+				  QDir::toNativeSeparators(temp.path()).toUtf8().constData());
+		recording = false;
+		replay = true;
+		GameSnapshot snapshot{{{"GameA.exe", true}}, true};
+		qint64 tick = 0;
+		FolderDock dock(
+			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
+		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		const int beforeStopRecord = stopRecordingCalls, beforeStopReplay = stopReplayCalls;
+		dock.findChild<QCheckBox *>("autoGamePreset")->setChecked(true);
+		tick += 2000;
+		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		check(stopReplayCalls == beforeStopReplay + 1, "game switch can stop replay when auto-stop is enabled");
+		recording = true;
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		QMetaObject::invokeMethod(dock.findChild<QTimer *>("operationPoll"), "timeout");
+		check(stopRecordingCalls == beforeStopRecord &&
+			      get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
+		      "recording started during replay shutdown cancels game switch without cutting recording");
+		recording = false;
+		replay = false;
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
+		dock.findChild<QCheckBox *>("autoGamePreset")->setChecked(false);
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);

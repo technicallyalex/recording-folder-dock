@@ -2,6 +2,9 @@
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
 #include <QAccessible>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCompleter>
 #include <QMenu>
 #include <QPersistentModelIndex>
 #include <QTimer>
@@ -25,6 +28,8 @@ void FolderDock::loadLocations()
 	if (settings_) {
 		QSignalBlocker block(automatic_);
 		automatic_->setChecked(settings_->value("autoStop", false).toBool());
+		QSignalBlocker gameBlock(gameAuto_);
+		gameAuto_->setChecked(settings_->value("autoGame", false).toBool());
 		recentPaths_ = settings_->value("recentPaths").toStringList();
 		recentPaths_.removeDuplicates();
 		while (recentPaths_.size() > 10)
@@ -36,6 +41,7 @@ void FolderDock::loadLocations()
 			const auto path = settings_->value("path").toString();
 			if (!name.isEmpty() && !path.isEmpty())
 				locations_.append({name, path});
+			games_.insert(name, settings_->value("game").toString());
 			const FolderVolume volume{QByteArray::fromBase64(settings_->value("device").toByteArray()),
 				settings_->value("volumeRoot").toString()};
 			if (volume.known()) volumes_.insert(normalizedFolder(path), volume);
@@ -47,24 +53,27 @@ void FolderDock::loadLocations()
 }
 
 bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
-	const QHash<QString, FolderVolume> *bindings)
+			       const QHash<QString, FolderVolume> *bindings, const QHash<QString, QString> *games)
 {
 	if (!settings_)
 		return true;
 	const auto &entries = candidate ? *candidate : locations_;
 	const auto &volumes = bindings ? *bindings : volumes_;
+	const auto &gameEntries = games ? *games : games_;
 	QTemporaryDir staging;
 	bool saved = staging.isValid();
 	if (saved) {
 		const QString stagedFile = staging.filePath("settings.ini");
 		QSettings settings(stagedFile, QSettings::IniFormat);
 		settings.setValue("autoStop", automatic_->isChecked());
+		settings.setValue("autoGame", gameAuto_->isChecked());
 		settings.setValue("recentPaths", recentPaths_);
 		settings.beginWriteArray("presets", static_cast<int>(entries.size()));
 		for (int index = 0; index < entries.size(); ++index) {
 			settings.setArrayIndex(index);
 			settings.setValue("name", entries[index].first);
 			settings.setValue("path", entries[index].second);
+			settings.setValue("game", gameEntries.value(entries[index].first));
 			const auto volume = volumes.value(normalizedFolder(entries[index].second));
 			settings.setValue("device", volume.device.toBase64());
 			settings.setValue("volumeRoot", volume.root);
@@ -149,25 +158,29 @@ void FolderDock::editPresets()
 	dialog->setObjectName("presetEditor");
 	dialog->setWindowTitle(tr("Recording folder presets"));
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	dialog->resize(700, 390);
+	dialog->resize(820, 420);
 	auto *layout = new QVBoxLayout(dialog);
 	auto *help = new QLabel(
-		tr("Save creates missing folders for new or changed paths.\n“Save and use selected” saves all edits and changes the destination."),
+		tr("Save creates missing folders for new or changed paths.\n“Save and use selected” saves all edits and changes the destination. Link a running game or enter its executable name; leave it blank for manual presets."),
 		dialog);
 	help->setWordWrap(true);
 	layout->addWidget(help);
-	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 2, dialog);
+	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 3, dialog);
 	table->setObjectName("presetTable");
 	table->setAccessibleName(tr("Recording folder presets"));
-	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path")});
+	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Game executable (optional)")});
 	table->verticalHeader()->hide();
 	table->setCornerButtonEnabled(false);
-	table->horizontalHeader()->setStretchLastSection(true);
+	table->horizontalHeader()->setStretchLastSection(false);
+	table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+	table->setColumnWidth(0, 125);
+	table->setColumnWidth(2, 210);
 	table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	table->setSelectionMode(QAbstractItemView::SingleSelection);
 	for (int row = 0; row < locations_.size(); ++row) {
 		table->setItem(row, 0, new QTableWidgetItem(locations_[row].first));
 		table->setItem(row, 1, new QTableWidgetItem(locations_[row].second));
+		table->setItem(row, 2, new QTableWidgetItem(games_.value(locations_[row].first)));
 	}
 	layout->addWidget(table);
 	auto *add = new QPushButton(tr("Add preset"), dialog);
@@ -180,8 +193,62 @@ void FolderDock::editPresets()
 	tools->addWidget(add);
 	tools->addWidget(remove);
 	tools->addWidget(browse);
+	auto *linkGame = new QPushButton(tr("Link running game…"), dialog);
+	linkGame->setObjectName("linkRunningGame");
+	linkGame->setToolTip(
+		tr("Link the game executable, not its launcher. You can also type the executable name in the table."));
+	tools->addWidget(linkGame);
 	tools->addStretch();
 	layout->addLayout(tools);
+	connect(linkGame, &QPushButton::clicked, dialog, [this, dialog, table] {
+		const int row = table->currentRow();
+		if (row < 0)
+			return;
+		const QPersistentModelIndex cell(table->model()->index(row, 2));
+		const auto snapshot = gameProbe_ ? gameProbe_() : runningGames();
+		auto *picker = new QDialog(dialog);
+		picker->setObjectName("runningGamePicker");
+		picker->setWindowTitle(tr("Link a running game"));
+		picker->setAttribute(Qt::WA_DeleteOnClose);
+		picker->resize(420, 160);
+		auto *layout = new QVBoxLayout(picker);
+		auto *help = new QLabel(
+			tr("Choose the game's executable, not Steam or another launcher. Only this executable name is saved."),
+			picker);
+		help->setWordWrap(true);
+		layout->addWidget(help);
+		auto *list = new QComboBox(picker);
+		list->setObjectName("runningGameList");
+		list->setAccessibleName(tr("Running game executable"));
+		QStringList names;
+		for (const auto &process : snapshot.processes)
+			if (!names.contains(process.executable))
+				names.append(process.executable);
+		names.sort(Qt::CaseInsensitive);
+		list->addItems(names);
+		list->setEditable(true);
+		list->setInsertPolicy(QComboBox::NoInsert);
+		list->completer()->setCaseSensitivity(Qt::CaseInsensitive);
+		layout->addWidget(list);
+		if (names.isEmpty())
+			help->setText(tr(
+				"No running applications could be listed. You can enter the executable name directly in the preset table."));
+		auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, picker);
+		buttons->button(QDialogButtonBox::Ok)->setText(tr("Link game"));
+		buttons->button(QDialogButtonBox::Ok)->setEnabled(!names.isEmpty());
+		connect(list, &QComboBox::currentTextChanged, picker, [buttons, names](const QString &text) {
+			buttons->button(QDialogButtonBox::Ok)->setEnabled(names.contains(text));
+		});
+		layout->addWidget(buttons);
+		connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
+		connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, table, cell, names] {
+			if (!cell.isValid() || !names.contains(list->currentText()))
+				return;
+			table->model()->setData(cell, list->currentText());
+			picker->accept();
+		});
+		picker->open();
+	});
 	connect(browse, &QPushButton::clicked, dialog, [dialog, table] {
 		const int row = table->currentRow();
 		if (row < 0) return;
@@ -204,6 +271,7 @@ void FolderDock::editPresets()
 		table->insertRow(row);
 		table->setItem(row, 0, new QTableWidgetItem);
 		table->setItem(row, 1, new QTableWidgetItem);
+		table->setItem(row, 2, new QTableWidgetItem);
 		table->setCurrentCell(row, 0);
 		table->editItem(table->item(row, 0));
 	});
@@ -222,11 +290,12 @@ void FolderDock::editPresets()
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, dialog);
 	auto *use = buttons->addButton(tr("Save and use selected"), QDialogButtonBox::ActionRole);
 	use->setObjectName("usePreset");
-	auto selectionChanged = [table, browse, remove, use] {
+	auto selectionChanged = [this, table, browse, remove, use, linkGame] {
 		const bool selected = table->currentRow() >= 0;
 		browse->setEnabled(selected);
 		remove->setEnabled(selected);
 		use->setEnabled(selected);
+		linkGame->setEnabled(selected && (gameDetectionSupported() || bool(gameProbe_)));
 	};
 	connect(table, &QTableWidget::itemSelectionChanged, dialog, selectionChanged);
 	if (table->rowCount()) table->setCurrentCell(0, 0);
@@ -250,6 +319,8 @@ void FolderDock::editPresets()
 	const auto save = [this, dialog, table, error, reportError](bool apply) {
 		QList<QPair<QString, QString>> entries;
 		QStringList names;
+		QHash<QString, QString> gameEntries;
+		QStringList gameKeys;
 		for (int row = 0; row < table->rowCount(); ++row) {
 			const QString name = table->item(row, 0) ? table->item(row, 0)->text().trimmed() : QString();
 			const QString path = table->item(row, 1) ? table->item(row, 1)->text() : QString();
@@ -265,6 +336,19 @@ void FolderDock::editPresets()
 			if (path.isEmpty() || !QFileInfo(path).isAbsolute()) {
 				reportError(row, 1, tr("%1 needs a full folder path.").arg(name));
 				return;
+			}
+			const QString game = table->item(row, 2) ? table->item(row, 2)->text().trimmed() : QString();
+			const auto gameKey = gameExecutableKey(game);
+			if (!game.isEmpty() && (game.contains('/') || game.contains('\\') || game.contains(':') ||
+						game == "." || game == ".." || gameKeys.contains(gameKey))) {
+				reportError(
+					row, 2,
+					tr("Use a unique executable filename, such as Game.exe, without a folder path."));
+				return;
+			}
+			if (!gameKey.isEmpty()) {
+				gameKeys.append(gameKey);
+				gameEntries.insert(name, game);
 			}
 			names.append(name);
 			entries.append({name, QDir::toNativeSeparators(QDir::cleanPath(path))});
@@ -289,13 +373,16 @@ void FolderDock::editPresets()
 			if (!bindings.value(key).known() && QFileInfo(entry.second).isDir())
 				bindings.insert(key, folderVolume(entry.second));
 		}
-		const bool saved = saveLocations(&entries, &bindings);
+		const bool saved = saveLocations(&entries, &bindings, &gameEntries);
 
 		if (!saved) {
 			reportError(-1, 0, notice_);
 			return;
 		}
 		locations_ = entries;
+		games_ = gameEntries;
+		gameApplied_.clear();
+		gameCandidate_.clear();
 		volumes_ = bindings;
 		invalidateFolderHealth();
 		const QString selected = apply && table->currentRow() >= 0 ? entries[table->currentRow()].second : QString();
