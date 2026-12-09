@@ -172,7 +172,7 @@ void FolderDock::editPresets()
 	table->setAccessibleName(tr("Recording folder presets"));
 	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Linked game (optional)")});
 	table->verticalHeader()->hide();
-	table->setShowGrid(false);
+	table->setShowGrid(true);
 	table->verticalHeader()->setDefaultSectionSize(qMax(32, table->fontMetrics().height() + 12));
 	table->horizontalHeaderItem(1)->setToolTip(tr("Full recording folder path. Saving creates missing folders."));
 	table->horizontalHeaderItem(2)->setToolTip(tr("Game executable filename for automatic preset switching. Leave blank for manual selection."));
