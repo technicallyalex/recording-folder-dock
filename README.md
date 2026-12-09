@@ -35,7 +35,7 @@ A checkmark means the folder reports read/write access; a cross means it is unav
 
 The active preset's missing folder is recreated in the background when its original drive is available. Recovery can take longer after repeated failures. Folder changes belong to the active OBS profile; presets, recents and the toggle are shared. Existing recordings stay where they are. Simple, Advanced Standard and Custom FFmpeg **Output to File** are supported.
 
-## Auto-switch folder by game
+## Auto-switch preset by game
 
 **One-time executable linking is required.** Preset names are only labels: a preset named “Evening clips” can be linked to `bf6.exe`. Automatic switching matches that executable, not the game or preset name. It does not guess a folder from similar names.
 
@@ -43,7 +43,7 @@ On native Windows/Linux OBS:
 
 1. Start the game, open **+**, and add a preset with a name and full destination path (for example `D:\Game Capture\Battlefield 6`).
 2. Select its row and click **Link running game…**, or enter the game's executable filename in **Game executable**. The picker shows application icons where available and filters system processes. Choose the game, not its launcher. If it is missing, type its executable filename directly. Leave this field blank for manual presets.
-3. Save, then enable **Auto-switch folder by game** in the dock.
+3. Save, then enable **Auto-switch preset by game** in the dock.
 
 If no games are linked, the dock shows setup instructions. Leave the game executable blank for presets you only want to select manually.
 

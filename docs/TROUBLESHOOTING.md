@@ -2,7 +2,7 @@
 
 | Symptom | Check | What to do |
 | --- | --- | --- |
-| Game preset does not switch | Auto-switch folder by game enabled; saved executable matches the actual game; recording/replay state | Link the game instead of its launcher. The picker filters system/background entries; if a game is missing, enter its executable filename in the table. Stop recording; with Auto-stop off, also stop replay. Multiple running matches hold the current folder. |
+| Game preset does not switch | Auto-switch preset by game enabled; saved executable matches the actual game; recording/replay state | Link the game instead of its launcher. The picker filters system/background entries; if a game is missing, enter its executable filename in the table. Stop recording; with Auto-stop off, also stop replay. Multiple running matches hold the current folder. |
 | Automatic folder switching is disabled in Flatpak | OBS is sandboxed | Use native Windows/Linux OBS for detection. Manual presets and folder selection still work in Flatpak. |
 | Dock is missing | OBS version, architecture and package type; **Docks → Recording Folder** | Restart OBS after installation. Check OBS's log for a plugin load error and confirm the [installation location](INSTALLATION.md). |
 | Replay does not restart | Replay Buffer enabled in OBS Output Settings; the dock's failure message; OBS output errors | Correct the output error, then start replay from OBS Controls. Recording stays stopped by design. |

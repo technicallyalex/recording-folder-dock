@@ -141,11 +141,11 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(editPresets_);
 	layout->addLayout(locationsRow);
 	layout->addWidget(recents_);
-	gameAuto_ = new QPushButton(tr("Auto-switch folder by game"), this);
+	gameAuto_ = new QPushButton(tr("Auto-switch preset by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
 	gameAuto_->setIcon(DockIcons::icon(DockIcons::Gamepad));
-	gameAuto_->setAccessibleName(tr("Auto-switch folder by game"));
+	gameAuto_->setAccessibleName(tr("Auto-switch preset by game"));
 	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
