@@ -25,7 +25,7 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 ## Use the dock
 
 - **Choose folder** selects the recording destination; **Open folder** opens it in your file manager.
-- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Browse**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders.
+- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Choose folder…**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders.
 - **Recents** lists the last ten successful destinations. **Clear recents** clears the list without deleting folders or recordings.
 - **Auto-stop / restart replay** stops recording and replay before a folder change. Only replay restarts; recording stays stopped. Canceling the folder picker resumes replay on the unchanged destination. Enable Replay Buffer in OBS Output Settings first. The toggle remembers its state.
 
@@ -42,7 +42,7 @@ The active preset's missing folder is recreated in the background when its origi
 On native Windows/Linux OBS:
 
 1. Start the game, open **+**, and add a preset with a name and full destination path (for example `D:\Game Capture\Battlefield 6`).
-2. Select its row and click **Link running game…**, or enter the game's executable filename in **Game executable**. The picker shows application icons where available and filters system processes. Choose the game, not its launcher. If it is missing, type its executable filename directly. Leave this field blank for manual presets.
+2. Select its row and click **Link running game…**, or enter the game's executable filename in **Linked game (optional)**. The picker shows application icons where available and filters system processes. Choose the game, not its launcher. If it is missing, type its executable filename directly. Leave this field blank for manual presets.
 3. Save, then enable **Auto-switch preset by game** in the dock.
 
 If no games are linked, the dock shows setup instructions. Leave the game executable blank for presets you only want to select manually.

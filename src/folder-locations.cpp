@@ -163,21 +163,24 @@ void FolderDock::editPresets()
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->resize(820, 420);
 	auto *layout = new QVBoxLayout(dialog);
-	auto *help = new QLabel(
-		tr("Save keeps all edits and creates missing folders for new paths. “Save and use selected” also switches folders.\nLink the game’s executable, not its launcher, to switch folders automatically. Preset names don’t affect matching. Leave blank for manual selection."),
-		dialog);
-	help->setWordWrap(true);
-	layout->addWidget(help);
+	layout->setContentsMargins(16, 16, 16, 16);
+	layout->setSpacing(12);
+	auto *management = new QHBoxLayout;
+	layout->addLayout(management);
 	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 3, dialog);
 	table->setObjectName("presetTable");
 	table->setAccessibleName(tr("Recording folder presets"));
-	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Game executable\n(optional for auto-switching)")});
+	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Linked game (optional)")});
 	table->verticalHeader()->hide();
+	table->setShowGrid(false);
+	table->verticalHeader()->setDefaultSectionSize(qMax(32, table->fontMetrics().height() + 12));
+	table->horizontalHeaderItem(1)->setToolTip(tr("Full recording folder path. Saving creates missing folders."));
+	table->horizontalHeaderItem(2)->setToolTip(tr("Game executable filename for automatic preset switching. Leave blank for manual selection."));
 	table->setCornerButtonEnabled(false);
 	table->horizontalHeader()->setStretchLastSection(false);
 	table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-	table->setColumnWidth(0, 125);
-	table->setColumnWidth(2, 210);
+	table->setColumnWidth(0, 160);
+	table->setColumnWidth(2, 200);
 	table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	table->setSelectionMode(QAbstractItemView::SingleSelection);
 	for (int row = 0; row < locations_.size(); ++row) {
@@ -199,13 +202,18 @@ void FolderDock::editPresets()
 	});
 	auto *add = new QPushButton(tr("Add preset"), dialog);
 	add->setObjectName("addPreset");
-	auto *remove = new QPushButton(tr("Remove selected"), dialog);
-	auto *browse = new QPushButton(tr("Browse..."), dialog);
+	add->setIcon(DockIcons::icon(DockIcons::Plus));
+	auto *remove = new QPushButton(tr("Remove"), dialog);
+	remove->setAccessibleName(tr("Remove selected preset"));
+	remove->setIcon(DockIcons::icon(DockIcons::Trash));
+	remove->setToolTip(tr("Remove this preset from the list. Its folder and recordings are kept."));
+	management->addWidget(add);
+	management->addStretch();
+	management->addWidget(remove);
+	auto *browse = new QPushButton(tr("Choose folder…"), dialog);
 	browse->setObjectName("browsePreset");
 	browse->setIcon(DockIcons::icon(DockIcons::Folder));
 	auto *tools = new QHBoxLayout;
-	tools->addWidget(add);
-	tools->addWidget(remove);
 	tools->addWidget(browse);
 	auto *linkGame = new QPushButton(tr("Link running game…"), dialog);
 	linkGame->setObjectName("linkRunningGame");
@@ -362,6 +370,8 @@ void FolderDock::editPresets()
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, dialog);
 	auto *use = buttons->addButton(tr("Save and use selected"), QDialogButtonBox::ActionRole);
 	use->setObjectName("usePreset");
+	buttons->button(QDialogButtonBox::Save)->setToolTip(tr("Save all preset changes and create missing folders."));
+	use->setToolTip(tr("Save all preset changes, then switch to the selected preset’s folder."));
 	auto selectionChanged = [this, table, browse, remove, use, linkGame] {
 		const bool selected = table->currentRow() >= 0;
 		browse->setEnabled(selected);
