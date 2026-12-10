@@ -145,7 +145,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	layout->addLayout(buttons);
 	new PluginUi::ResponsiveActions(content, buttons, choose_, open_);
 	new PluginUi::DockMinimum(this, content);
-	presets_ = new PluginUi::MenuField(tr("Select a preset"), this, Qt::ElideRight);
+	presets_ = new PluginUi::MenuField(tr("Presets"), this, Qt::ElideRight);
 	presets_->setObjectName("presets");
 	presets_->setAccessibleName(tr("Presets"));
 	presets_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -159,7 +159,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	// Let the active OBS theme include its padding in the button's size hint.
 	editPresets_->setMinimumWidth(40);
 	editPresets_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-	recents_ = new PluginUi::MenuField(tr("No recent folders"), this, Qt::ElideMiddle);
+	recents_ = new PluginUi::MenuField(tr("Recents"), this, Qt::ElideRight);
 	recents_->setObjectName("recents");
 	recents_->setAccessibleName(tr("Recent folders"));
 	recents_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -169,16 +169,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(presets_, 1);
 	locationsRow->addWidget(editPresets_);
 	layout->addSpacing(2);
-	auto *presetLabel = new QLabel(tr("Presets"), this);
-	presetLabel->setObjectName("fieldLabel");
-	presetLabel->setBuddy(presets_);
-	layout->addWidget(presetLabel);
 	layout->addLayout(locationsRow);
 	layout->addSpacing(2);
-	auto *recentsLabel = new QLabel(tr("Recents"), this);
-	recentsLabel->setObjectName("fieldLabel");
-	recentsLabel->setBuddy(recents_);
-	layout->addWidget(recentsLabel);
 	layout->addWidget(recents_);
 	layout->addSpacing(4);
 	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
@@ -392,14 +384,13 @@ void FolderDock::refresh()
 			break;
 		}
 	gameSetup_->setVisible(gameAuto_->isChecked() && !hasGameLink);
-	QString presetCaption = tr("Select a preset");
+	QString presetCaption = tr("Presets");
 	for (const auto &preset : locations_)
-		if (normalizedFolder(preset.second) == normalizedFolder(folder)) { presetCaption = preset.first; break; }
+		if (normalizedFolder(preset.second) == normalizedFolder(folder)) { presetCaption = tr("Preset: %1").arg(preset.first); break; }
 	presets_->setText(QString(presetCaption).replace("&", "&&"));
 	presets_->setToolTip(presetCaption);
-	const auto recentCaption = recentPaths_.isEmpty() ? tr("No recent folders") : QDir::toNativeSeparators(recentPaths_.first());
-	recents_->setText(QString(recentCaption).replace("&", "&&"));
-	recents_->setToolTip(recentCaption);
+	recents_->setText(tr("Recents"));
+	recents_->setToolTip(tr("Recently used recording folders"));
 	const bool checking = normalizedFolder(health_.path) != normalizedFolder(folder);
 	const bool accessible = !checking && health_.accessible;
 	folderAccess_->setProperty("available", accessible);
