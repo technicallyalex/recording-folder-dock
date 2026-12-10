@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Recording Folder Dock</title>
+  <path fill="#343434" d="M88 88h112c12 0 20 4 28 14l34 42h162c27 0 48 21 48 48v200c0 27-21 48-48 48H88c-27 0-48-21-48-48V136c0-27 21-48 48-48Z"/>
+  <circle cx="256" cy="288" r="104" fill="#fff"/>
+  <circle cx="256" cy="288" r="64" fill="#ff1834"/>
+</svg>
