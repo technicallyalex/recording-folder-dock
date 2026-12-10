@@ -30,10 +30,10 @@
 
 namespace {
 // Keep full labels when space allows and explicit short labels in narrow OBS docks.
-class FolderActionButton final : public QPushButton {
+class FolderActionButton final : public PluginUi::StableButton {
 public:
 	FolderActionButton(const QString &full, const QString &compact, QWidget *parent)
-		: QPushButton(full, parent),
+		: PluginUi::StableButton(full, parent),
 		  full_(full),
 		  compact_(compact)
 	{
@@ -43,6 +43,12 @@ public:
 	}
 	void setLabels(const QString &full, const QString &compact) {
 		full_ = full; compact_ = compact; setText(full); updateGeometry();
+	}
+	QSize sizeHint() const override
+	{
+		auto result = PluginUi::StableButton::sizeHint();
+		result.setWidth(fontMetrics().size(Qt::TextShowMnemonic, full_).width() + (icon().isNull() ? 0 : iconSize().width() + 6) + 28);
+		return result;
 	}
 	QSize minimumSizeHint() const override
 	{
@@ -151,9 +157,9 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	presets_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	presetMenu_ = new QMenu(presets_);
 	presets_->setMenu(presetMenu_);
-	editPresets_ = new QPushButton(this);
+	editPresets_ = new PluginUi::StableButton({}, this);
 	editPresets_->setObjectName("editPresets");
-	editPresets_->setIcon(DockIcons::icon(DockIcons::Plus));
+	DockIcons::set(editPresets_, DockIcons::Plus);
 	editPresets_->setAccessibleName(tr("Configure presets"));
 	editPresets_->setToolTip(tr("Add or edit preset folders"));
 	// Let the active OBS theme include its padding in the button's size hint.
@@ -176,7 +182,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
-	gameAuto_->setIcon(DockIcons::icon(DockIcons::Gamepad));
+	DockIcons::set(gameAuto_, DockIcons::Gamepad);
 	gameAuto_->setAccessibleName(tr("Auto-switch preset by game"));
 	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
@@ -214,7 +220,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
 	connect(presetMenu_, &QMenu::aboutToShow, this, &FolderDock::updatePresetMenu);
 	automatic_ = new PluginUi::SwitchButton(tr("Auto-stop / restart replay"), this);
-	automatic_->setIcon(DockIcons::icon(DockIcons::History));
+	DockIcons::set(automatic_, DockIcons::History);
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
 	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
@@ -284,13 +290,13 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	layout->addWidget(footerLine);
 	auto *footer = new QHBoxLayout;
 	footer->setContentsMargins(2, 4, 2, 0);
-	auto *brand = new QPushButton(this);
+	auto *brand = new PluginUi::StableButton({}, this);
 	brand->setObjectName("brandButton");
-	brand->setIcon(DockIcons::icon(DockIcons::Logo));
-	brand->setIconSize(QSize(28, 28));
+	DockIcons::set(brand, DockIcons::LogoBadge);
+	brand->setIconSize(QSize(24, 24));
 	brand->setAccessibleName(tr("About Recording Folder Dock"));
 	brand->setToolTip(tr("About & Updates"));
-	brand->setFixedSize(32, 32);
+	brand->setFixedSize(28, 28);
 
 	footer->addWidget(brand);
 	footer->addStretch();
@@ -396,7 +402,7 @@ void FolderDock::refresh()
 	folderAccess_->setProperty("available", accessible);
 	folderAccess_->setProperty("checking", checking);
 	const auto glyph = checking ? DockIcons::Pending : (accessible ? DockIcons::Confirmed : DockIcons::Cross);
-	folderAccess_->setPixmap(DockIcons::icon(glyph).pixmap(QSize(20, 20), devicePixelRatioF()));
+	folderAccess_->setPixmap(DockIcons::icon(glyph, palette()).pixmap(QSize(20, 20), devicePixelRatioF()));
 	const QString accessDescription = checking ? tr("Checking folder…")
 						   : (accessible ? tr("Folder available (read/write access reported).")
 								 : tr("Folder unavailable or access is restricted."));

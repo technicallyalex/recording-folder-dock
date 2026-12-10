@@ -4,14 +4,17 @@
 #include <QIconEngine>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPalette>
+#include <QAbstractButton>
 
 namespace DockIcons {
-enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo, Confirmed };
+enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo, Confirmed, LogoBadge };
 class Engine final : public QIconEngine {
 public:
 	explicit Engine(Kind kind) : kind_(kind) {}
-	QIconEngine *clone() const override { return new Engine(kind_); }
+	Engine(Kind kind, const QPalette &palette) : kind_(kind), palette_(palette), customPalette_(true) {}
+	QIconEngine *clone() const override { return customPalette_ ? new Engine(kind_, palette_) : new Engine(kind_); }
 	void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State) override
 	{
 		p->save();
@@ -19,7 +22,7 @@ public:
 		p->translate(rect.x() + (rect.width() - side) / 2, rect.y() + (rect.height() - side) / 2);
 		p->scale(side / 24, side / 24);
 		p->setRenderHint(QPainter::Antialiasing);
-		const auto palette = QApplication::palette();
+		const auto palette = customPalette_ ? palette_ : QApplication::palette();
 		QColor color = palette.color(mode == QIcon::Disabled ? QPalette::Disabled : QPalette::Active,
 					     QPalette::ButtonText);
 		if (kind_ == Check || kind_ == Confirmed || kind_ == Cross) {
@@ -42,6 +45,12 @@ public:
 			p->drawPath(shape);
 		};
 		switch (kind_) {
+		case LogoBadge:
+			p->setPen(Qt::NoPen);
+			p->setBrush(QColor("#e2e4e9"));
+			p->drawRoundedRect(QRectF(1, 1, 22, 22), 3, 3);
+			p->translate(3, 3); p->scale(.75, .75);
+			[[fallthrough]];
 		case Logo: {
 			p->setPen(Qt::NoPen);
 			p->setBrush(QColor("#343434"));
@@ -96,10 +105,16 @@ public:
 			p->drawEllipse(QPointF(16, 10), .7, .7);
 			p->drawEllipse(QPointF(19, 13), .7, .7);
 			break;
-		case Confirmed:
-			p->drawEllipse(QPointF(12, 12), 9, 9);
-			path({{7, 12}, {11, 16}, {17, 8}});
+		case Confirmed: {
+			QPainterPath disk, tick;
+			disk.addEllipse(QPointF(12, 12), 10, 10);
+			tick.moveTo(7, 12); tick.lineTo(11, 16); tick.lineTo(17, 8);
+			QPainterPathStroker cutout;
+			cutout.setWidth(2.5); cutout.setCapStyle(Qt::RoundCap); cutout.setJoinStyle(Qt::RoundJoin);
+			p->setPen(Qt::NoPen); p->setBrush(color);
+			p->drawPath(disk.subtracted(cutout.createStroke(tick)));
 			break;
+		}
 		case Check:
 			path({{4, 13}, {10, 19}, {21, 5}});
 			break;
@@ -124,9 +139,17 @@ public:
 
 private:
 	Kind kind_;
+	QPalette palette_;
+	bool customPalette_ = false;
 };
 inline QIcon icon(Kind kind)
 {
 	return QIcon(new Engine(kind));
+}
+inline QIcon icon(Kind kind, const QPalette &palette) { return QIcon(new Engine(kind, palette)); }
+inline void set(QAbstractButton *button, Kind kind)
+{
+	button->setProperty("rfdIcon", int(kind));
+	button->setIcon(icon(kind, button->palette()));
 }
 } // namespace DockIcons

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "dock-icons.hpp"
+#include "plugin-ui.hpp"
 #include "update-release.hpp"
 #include "about-updates.hpp"
 #include <util/config-file.h>
@@ -625,6 +627,16 @@ int main(int argc, char **argv)
 		check(matchGamePreset({{{"GameA.exe", true}}, false}, presets, games).preset == -1,
 		      "unsupported sandbox detection never matches");
 	}
+	{
+		const auto confirmed = DockIcons::icon(DockIcons::Confirmed).pixmap(24, 24).toImage();
+		check(qAlpha(confirmed.pixel(12, 5)) > 240, "confirmation indicator has a solid circle");
+		check(PluginUi::contrastRatio(QColor("#1d1f26"), PluginUi::readableLink(QColor("#1d1f26"), Qt::blue, Qt::white)) >= 4.5, "dark About links meet text contrast");
+		check(PluginUi::contrastRatio(Qt::white, PluginUi::readableLink(Qt::white, QColor("#78b7ff"), Qt::black)) >= 4.5, "light About links meet text contrast");
+		check(qAlpha(confirmed.pixel(10, 15)) == 0, "confirmation check is a transparent cutout");
+		const auto small = DockIcons::icon(DockIcons::LogoBadge).pixmap(24, 24).toImage();
+		const auto large = DockIcons::icon(DockIcons::LogoBadge).pixmap(48, 48).toImage();
+		check(qAlpha(small.pixel(1, 12)) > 0 && qAlpha(large.pixel(2, 24)) > 0, "logo badge uses the same proportional surface at both sizes");
+	}
 	const QString gamePreferences = temp.filePath("game-settings.ini");
 	{
 		FolderDock dock(nullptr, temp.filePath("unlinked-game.ini"), {}, true,
@@ -663,13 +675,24 @@ int main(int argc, char **argv)
 			return result;
 		};
 		const auto stableGeometry = geometrySnapshot();
+		auto labelInk = [](QPushButton *target) {
+			QList<QPoint> pixels;
+			const auto image = target->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+			const auto ink = target->palette().color(QPalette::ButtonText).rgba();
+			for (int y = 4; y < image.height() - 4; ++y)
+				for (int x = 8; x < image.width() - 8; ++x)
+					if (image.pixel(x, y) == ink) pixels.append(QPoint(x, y));
+			return pixels;
+		};
 		for (const auto &name : {"chooseFolder", "presets", "autoGamePreset", "aboutUpdatesButton"}) {
 			auto *target = dock.findChild<QPushButton *>(name);
+			const auto normalInk = labelInk(target);
 			target->setAttribute(Qt::WA_UnderMouse, true);
 			QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(target->mapToGlobal(QPoint(5, 5))));
 			QApplication::sendEvent(target, &enter);
 			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
 			check(geometrySnapshot() == stableGeometry, "hover does not move or resize dock controls");
+			check(labelInk(target) == normalInk, "hover keeps label and icon ink in identical positions");
 			target->setAttribute(Qt::WA_UnderMouse, false);
 			QEvent leave(QEvent::Leave);
 			QApplication::sendEvent(target, &leave);

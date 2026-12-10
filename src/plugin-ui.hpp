@@ -14,8 +14,29 @@
 #include <QStyleOptionButton>
 #include <QBoxLayout>
 #include <QResizeEvent>
+#include "dock-icons.hpp"
+#include <cmath>
 
 namespace PluginUi {
+inline double contrastRatio(const QColor &a, const QColor &b)
+{
+	auto luminance = [](const QColor &color) {
+		auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+		return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
+	};
+	const double x = luminance(a), y = luminance(b);
+	return (qMax(x, y) + .05) / (qMin(x, y) + .05);
+}
+inline QColor readableLink(const QColor &background, const QColor &accent, const QColor &foreground)
+{
+	for (int step = 0; step <= 10; ++step) {
+		const double t = step / 10.;
+		QColor candidate = QColor::fromRgbF(accent.redF() * (1-t) + foreground.redF() * t,
+			accent.greenF() * (1-t) + foreground.greenF() * t, accent.blueF() * (1-t) + foreground.blueF() * t);
+		if (contrastRatio(background, candidate) >= 4.5) return candidate;
+	}
+	return contrastRatio(background, Qt::white) > contrastRatio(background, Qt::black) ? QColor(Qt::white) : QColor(Qt::black);
+}
 class DockMinimum final : public QObject {
 public:
 	DockMinimum(QWidget *dock, QWidget *content) : QObject(content), dock_(dock), content_(content)
@@ -70,22 +91,41 @@ private:
 	QBoxLayout *layout_;
 	QWidget *first_, *second_;
 };
-class MenuField final : public QPushButton {
+class StableButton : public QPushButton {
 public:
-	MenuField(const QString &text, QWidget *parent, Qt::TextElideMode mode)
+	StableButton(const QString &text = {}, QWidget *parent = nullptr, Qt::TextElideMode mode = Qt::ElideRight)
 		: QPushButton(text, parent), mode_(mode) {}
+	QSize sizeHint() const override
+	{
+		auto result = QPushButton::sizeHint();
+		const int iconWidth = icon().isNull() ? 0 : iconSize().width() + (text().isEmpty() ? 0 : 6);
+		result.setWidth(qMax(result.width(), fontMetrics().size(Qt::TextShowMnemonic, text()).width() + iconWidth + (menu() ? 52 : 16)));
+		return result;
+	}
+	QSize minimumSizeHint() const override { return sizeHint(); }
 protected:
 	void paintEvent(QPaintEvent *) override
 	{
 		QStyleOptionButton option;
 		initStyleOption(&option);
-		option.text = fontMetrics().elidedText(text(), mode_, qMax(40, width() - 40));
+		option.text.clear();
+		option.icon = QIcon();
 		QStylePainter painter(this);
 		painter.drawControl(QStyle::CE_PushButton, option);
+		// Paint content in a fixed rectangle: native hover/pressed metrics cannot indent it.
+		const int inset = menu() ? 26 : 8;
+		const int iconWidth = icon().isNull() ? 0 : iconSize().width() + (text().isEmpty() ? 0 : 6);
+		const auto label = fontMetrics().elidedText(text(), mode_, qMax(0, width() - inset * 2 - iconWidth));
+		const int labelWidth = fontMetrics().size(Qt::TextShowMnemonic, label).width();
+		const int start = (width() - labelWidth - iconWidth) / 2;
+		if (!icon().isNull()) icon().paint(&painter, QRect(start, (height() - iconSize().height()) / 2, iconSize().width(), iconSize().height()), Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+		painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+		painter.drawText(QRect(start + iconWidth, 0, labelWidth, height()), Qt::AlignCenter | Qt::TextShowMnemonic, label);
 	}
 private:
 	Qt::TextElideMode mode_;
 };
+using MenuField = StableButton;
 inline void apply(QWidget *root, int mode)
 {
 	const auto host = QApplication::palette();
@@ -125,7 +165,7 @@ QLabel#productName { font-size: 17pt; }
 
 QLabel#sectionHeading { font-size: 15pt; font-weight: 600; }
 QLabel#updateStatus { font-size: 12pt; font-weight: 600; }
-QLabel#productLogo { background: #e2e4e9; border-radius: 6px; }
+QLabel#productLogo { background: transparent; }
 QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 7px; }
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
@@ -135,9 +175,9 @@ QPushButton:checked, QPushButton#installUpdate { background: #2856cf; color: whi
 QPushButton#autoGamePreset, QPushButton#automaticFolderChange { padding: 0; border: none; background: transparent; }
 QPushButton#aboutUpdatesButton { background: transparent; border: none; padding: 4px; }
 QPushButton#aboutUpdatesButton:hover { background: %3; }
-QPushButton#presets, QPushButton#recents { text-align: left; padding-right: 26px; }
+QPushButton#presets, QPushButton#recents { text-align: center; padding-left: 26px; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
-QPushButton#brandButton { background: #e2e4e9; border: none; padding: 0; }
+QPushButton#brandButton { background: transparent; border: none; padding: 0; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
 QComboBox::drop-down { border: none; width: 24px; }
@@ -163,10 +203,13 @@ QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
 	root->setStyleSheet(sheet);
 	// Reapply after repolishing: Qt may restore the previous stylesheet's saved palette.
 	root->setPalette(palette);
+	for (auto *button : root->findChildren<QAbstractButton *>())
+		if (button->property("rfdIcon").isValid())
+			button->setIcon(DockIcons::icon(DockIcons::Kind(button->property("rfdIcon").toInt()), palette));
 	for (auto *label : root->findChildren<QLabel *>("aboutLinks")) {
 		auto html = label->text();
 		html.replace(QRegularExpression("<a(?: style=\"[^\"]*\")?"),
-			QString("<a style=\"color:%1;text-decoration:none\"").arg(palette.color(QPalette::Link).name()));
+			QString("<a style=\"color:%1;text-decoration:none\"").arg(readableLink(QColor(bg), palette.color(QPalette::Link), QColor(text)).name()));
 		label->setText(html);
 	}
 	for (auto *widget : root->findChildren<QWidget *>()) widget->update();

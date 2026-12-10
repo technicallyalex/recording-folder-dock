@@ -62,8 +62,8 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	auto *identity = new QHBoxLayout;
 	auto *logo = new QLabel(this);
 	logo->setObjectName("productLogo");
-	logo->setPixmap(DockIcons::icon(DockIcons::Logo).pixmap(QSize(56, 56), devicePixelRatioF()));
-	logo->setFixedSize(72, 72);
+	logo->setPixmap(DockIcons::icon(DockIcons::LogoBadge, palette()).pixmap(QSize(48, 48), devicePixelRatioF()));
+	logo->setFixedSize(48, 48);
 	logo->setAlignment(Qt::AlignCenter);
 	identity->setSpacing(18);
 	identity->addWidget(logo);
@@ -93,15 +93,15 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	detail_->setWordWrap(true);
 	layout->addWidget(detail_);
 	auto *actions = new QHBoxLayout;
-	check_ = new QPushButton(tr("Check for updates"), this);
+	check_ = new PluginUi::StableButton(tr("Check for updates"), this);
 	check_->setObjectName("checkUpdates");
-	install_ = new QPushButton(tr("Update and restart OBS"), this);
+	install_ = new PluginUi::StableButton(tr("Update and restart OBS"), this);
 	install_->setObjectName("installUpdate");
 
 	install_->hide();
 	actions->addWidget(check_);
 	actions->addWidget(install_);
-	auto *later = new QPushButton(tr("Later"), this);
+	auto *later = new PluginUi::StableButton(tr("Later"), this);
 	later->setObjectName("laterUpdate");
 	later->hide();
 	connect(later, &QPushButton::clicked, this, &QDialog::hide);
