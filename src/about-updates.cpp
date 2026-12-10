@@ -47,17 +47,27 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 {
 	setObjectName("aboutUpdates");
 	setWindowTitle(tr("About & Updates"));
-	resize(540, 570);
+	resize(600, 590);
+	setMinimumWidth(520);
+	QFont dialogFont = font();
+	dialogFont.setPointSizeF(qMax(10.0, dialogFont.pointSizeF()));
+	setFont(dialogFont);
+	const bool darkAppearance = palette().color(QPalette::Window).lightness() < 128;
+	setStyleSheet(darkAppearance
+		? "QDialog#aboutUpdates { background: #23242a; } QDialog#aboutUpdates QPushButton { padding: 7px 14px; border: 1px solid #555861; border-radius: 4px; background: #36383f; color: #f1f1f3; } QDialog#aboutUpdates QPushButton:hover { background: #42454e; }"
+		: "QDialog#aboutUpdates QPushButton { padding: 7px 14px; }");
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(24, 24, 24, 20);
 	layout->setSpacing(12);
 	auto *identity = new QHBoxLayout;
 	auto *logo = new QLabel(this);
-	logo->setPixmap(DockIcons::icon(DockIcons::Logo).pixmap(72, 72));
+	logo->setPixmap(DockIcons::icon(DockIcons::Logo).pixmap(QSize(96, 96), devicePixelRatioF()));
+	logo->setFixedSize(96, 96);
+	identity->setSpacing(18);
 	identity->addWidget(logo);
 	auto *name = new QLabel(tr("<b>Recording Folder Dock</b><br>Version %1").arg(RFD_VERSION), this);
 	QFont identityFont = name->font();
-	identityFont.setPointSizeF(qMax(10.0, identityFont.pointSizeF() * 1.25));
+	identityFont.setPointSizeF(qMax(10.0, identityFont.pointSizeF() * 1.45));
 	name->setFont(identityFont);
 	name->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	identity->addWidget(name, 1);
@@ -105,8 +115,9 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	notes_->setObjectName("releaseNotes");
 	notes_->setOpenLinks(false);
 	notes_->setFrameShape(QFrame::NoFrame);
+	notes_->setMinimumHeight(130);
 	auto notesPalette = notes_->palette();
-	notesPalette.setColor(QPalette::Base, palette().color(QPalette::Window));
+	notesPalette.setColor(QPalette::Base, darkAppearance ? QColor("#23242a") : palette().color(QPalette::Window));
 	notes_->setPalette(notesPalette);
 	notes_->setPlainText(tr("Automatic game presets, a refined preset manager and clearer recording/replay controls.\n\nCheck for updates to load published release notes."));
 	layout->addWidget(notes_, 1);

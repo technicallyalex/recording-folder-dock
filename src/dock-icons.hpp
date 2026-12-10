@@ -43,13 +43,14 @@ public:
 		};
 		switch (kind_) {
 		case Logo: {
-			p->setPen(Qt::NoPen);
+			p->setPen(QPen(QColor(palette.color(QPalette::Window).lightness() < 128 ? "#b5b8c1" : "#555962"), 1.1));
 			p->setBrush(QColor("#343434"));
 			QPainterPath folder;
 			folder.moveTo(4, 4); folder.lineTo(9, 4); folder.lineTo(12, 7); folder.lineTo(20, 7);
 			folder.quadTo(22, 7, 22, 9); folder.lineTo(22, 20); folder.quadTo(22, 22, 20, 22);
 			folder.lineTo(4, 22); folder.quadTo(2, 22, 2, 20); folder.lineTo(2, 6); folder.quadTo(2, 4, 4, 4);
 			p->drawPath(folder);
+			p->setPen(Qt::NoPen);
 			p->setBrush(Qt::white); p->drawEllipse(QPointF(12, 14), 5, 5);
 			p->setBrush(QColor("#ff1834")); p->drawEllipse(QPointF(12, 14), 3, 3);
 			break;

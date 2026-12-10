@@ -8,6 +8,7 @@
 
 #include <util/config-file.h>
 #include <QApplication>
+#include <QFrame>
 #include <QMenu>
 #include <QDesktopServices>
 #include <QDir>
@@ -247,13 +248,18 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	about->updateAvailable = [aboutButton](bool available) {
 		aboutButton->setText(available ? tr("Update available") : tr("About && Updates"));
 	};
+	auto *footerLine = new QFrame(this);
+	footerLine->setFrameShape(QFrame::HLine);
+	footerLine->setFrameShadow(QFrame::Plain);
+	layout->addWidget(footerLine);
 	auto *footer = new QHBoxLayout;
+	footer->setContentsMargins(2, 4, 2, 0);
 	auto *brand = new QPushButton(this);
 	brand->setIcon(DockIcons::icon(DockIcons::Logo));
-	brand->setIconSize(QSize(28, 28));
+	brand->setIconSize(QSize(44, 44));
 	brand->setAccessibleName(tr("About Recording Folder Dock"));
 	brand->setToolTip(tr("About & Updates"));
-	brand->setFixedSize(36, 36);
+	brand->setFixedSize(52, 52);
 	brand->setStyleSheet(aboutButton->styleSheet());
 	footer->addWidget(brand);
 	footer->addStretch();
