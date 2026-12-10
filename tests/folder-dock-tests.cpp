@@ -87,6 +87,20 @@ int main(int argc, char **argv)
 	// Headless tests need Qt widgets; production uses the native platform picker.
 	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
+	for (int appearance : {1, 2}) {
+		QWidget root;
+		root.resize(240, 60);
+		PluginUi::StableButton button("Presets", &root);
+		button.setObjectName("presets");
+		button.setGeometry(10, 10, 200, 32);
+		PluginUi::apply(&root, appearance);
+		root.show(); app.processEvents();
+		const auto enabledFill = button.grab().toImage().pixelColor(10, 4);
+		button.setEnabled(false); app.processEvents();
+		check(button.grab().toImage().pixelColor(10, 4) == enabledFill,
+		      "dock action background remains stable when preset editing disables it");
+	}
+
 	check(filenameLabel("Battlefield 6") == "Battlefield 6", "friendly filename label preserved");
 	check(filenameLabel("  bad/name:%CCYY?.  ") == "bad_name__CCYY_", "unsafe separators and OBS tokens removed");
 	check(filenameLabel("...").isEmpty(), "empty filename label rejected");
