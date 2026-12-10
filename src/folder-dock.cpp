@@ -143,8 +143,10 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	auto *buttons = new QHBoxLayout;
 	choose_ = new FolderActionButton(tr("Choose folder…"), tr("Choose…"), this);
 	choose_->setObjectName("chooseFolder");
+	DockIcons::set(choose_, DockIcons::Choose);
 
 	open_ = new FolderActionButton(tr("Open folder"), tr("Open"), this);
+	DockIcons::set(open_, DockIcons::Open);
 
 	buttons->addWidget(choose_);
 	buttons->addWidget(open_);
@@ -153,6 +155,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	new PluginUi::DockMinimum(this, content);
 	presets_ = new PluginUi::MenuField(tr("Presets"), this, Qt::ElideRight);
 	presets_->setObjectName("presets");
+	DockIcons::set(presets_, DockIcons::Bookmark);
 	presets_->setAccessibleName(tr("Presets"));
 	presets_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	presetMenu_ = new QMenu(presets_);
@@ -167,6 +170,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	editPresets_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
 	recents_ = new PluginUi::MenuField(tr("Recents"), this, Qt::ElideRight);
 	recents_->setObjectName("recents");
+	DockIcons::set(recents_, DockIcons::History);
 	recents_->setAccessibleName(tr("Recent folders"));
 	recents_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	recentMenu_ = new QMenu(recents_);

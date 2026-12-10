@@ -14,6 +14,7 @@
 #include <QStyleOptionButton>
 #include <QBoxLayout>
 #include <QResizeEvent>
+#include <QAbstractItemView>
 #include "dock-icons.hpp"
 #include <cmath>
 
@@ -203,6 +204,15 @@ QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
 	root->setStyleSheet(sheet);
 	// Reapply after repolishing: Qt may restore the previous stylesheet's saved palette.
 	root->setPalette(palette);
+	// Combo popups have their own native window and can retain the previous theme's palette.
+	for (auto *combo : root->findChildren<QComboBox *>()) {
+		combo->setPalette(palette);
+		auto *view = combo->view();
+		view->setPalette(palette);
+		view->viewport()->setPalette(palette);
+		view->setStyleSheet(QString("QAbstractItemView { background: %1; color: %2; border: 1px solid %3; selection-background-color: %4; selection-color: %5; } QAbstractItemView::item { background: %1; color: %2; padding: 4px 7px; } QAbstractItemView::item:selected { background: %4; color: %5; }")
+			.arg(surface, text, border, palette.color(QPalette::Highlight).name(), palette.color(QPalette::HighlightedText).name()));
+	}
 	for (auto *button : root->findChildren<QAbstractButton *>())
 		if (button->property("rfdIcon").isValid())
 			button->setIcon(DockIcons::icon(DockIcons::Kind(button->property("rfdIcon").toInt()), palette));

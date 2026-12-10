@@ -159,9 +159,6 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	links->setAlignment(Qt::AlignCenter);
 
 	layout->addWidget(links);
-	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-	layout->addWidget(buttons);
-	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::hide);
 	connect(check_, &QPushButton::clicked, this, [this] { check(); });
 	connect(install_, &QPushButton::clicked, this, &AboutUpdates::install);
 	connect(automatic_, &QCheckBox::toggled, this, [this](bool value) { settings_.setValue("checkUpdates", value); });

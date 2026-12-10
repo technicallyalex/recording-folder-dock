@@ -177,6 +177,17 @@ int main(int argc, char **argv)
 	  dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
 	  auto *about = static_cast<AboutUpdates *>(dock.findChild<QDialog *>("aboutUpdates"));
 	  capture(about, "about");
+	  auto *appearanceChoice = about->findChild<QComboBox *>("appearanceChoice");
+	  appearanceChoice->setCurrentIndex(2);
+	  appearanceChoice->showPopup();
+	  capture(appearanceChoice->view(), "appearance-light-options");
+	  appearanceChoice->hidePopup();
+	  capture(about, "about-light");
+	  appearanceChoice->setCurrentIndex(1);
+	  appearanceChoice->showPopup();
+	  capture(appearanceChoice->view(), "appearance-dark-options");
+	  appearanceChoice->hidePopup();
+	  appearanceChoice->setCurrentIndex(0);
 	  QJsonObject asset{{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
 		{"browser_download_url", "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
 		{"digest", "sha256:" + QString(64, 'a')}};
@@ -185,6 +196,7 @@ int main(int argc, char **argv)
 	  capture(about, "update-available");
 	  about->preview({{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
 	  about->hide();
+	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
 	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
 	  dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
 	  capture(&dock, "dock-compact");

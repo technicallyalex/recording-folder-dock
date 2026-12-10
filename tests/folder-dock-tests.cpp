@@ -25,6 +25,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QEnterEvent>
+#include <QAbstractItemView>
 #include <cstdio>
 #include <cstdlib>
 
@@ -707,6 +708,18 @@ int main(int argc, char **argv)
 		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
 		auto *about = dock.findChild<QDialog *>("aboutUpdates");
 		auto *appearance = about->findChild<QComboBox *>("appearanceChoice");
+		check(about->findChildren<QDialogButtonBox *>().isEmpty(), "About has no duplicate footer close button");
+		for (int mode : {1, 2, 0}) {
+			appearance->setCurrentIndex(mode);
+			appearance->showPopup();
+			QApplication::processEvents();
+			auto *view = appearance->view();
+			check(PluginUi::contrastRatio(view->palette().color(QPalette::Text), view->palette().color(QPalette::Base)) >= 4.5, "unselected appearance options remain readable in every mode");
+			check(PluginUi::contrastRatio(view->palette().color(QPalette::HighlightedText), view->palette().color(QPalette::Highlight)) >= 4.5, "selected appearance option remains readable");
+			appearance->hidePopup();
+		}
+		check(!dock.findChild<QPushButton *>("chooseFolder")->icon().isNull() && !dock.findChild<QPushButton *>("recents")->icon().isNull(), "dock action and dropdown icons are restored");
+
 		appearance->setCurrentIndex(2);
 		check(dock.palette().color(QPalette::Window).lightness() > 128, "custom Light applies to dock");
 		check(about->palette().color(QPalette::Window).lightness() > 128, "custom Light applies to dialog");
