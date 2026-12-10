@@ -79,7 +79,7 @@ ChatGPT was used in development. The maintainer recorded this in [the original d
 
 OpenAI Codex was used for the 2026-10-31 repository audit and to draft these disclosure and licensing documentation changes. This describes this audit only and does not establish earlier Codex use.
 
-Codex also assisted the v1.5.0 dock, icon, preset-editor and documentation update. This does not quantify earlier AI-assisted work.
+Codex also assisted the v1.5.0 interface update and v1.6.0 game-linked presets, update workflow and UI refinements. This does not quantify earlier AI-assisted work.
 
 ## Licensing and third-party material
 
