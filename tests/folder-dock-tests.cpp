@@ -3,6 +3,7 @@
 #include "dock-icons.hpp"
 #include "plugin-ui.hpp"
 #include "update-release.hpp"
+#include "filename-prefix.hpp"
 #include "about-updates.hpp"
 #include <util/config-file.h>
 #include <QApplication>
@@ -86,6 +87,18 @@ int main(int argc, char **argv)
 	// Headless tests need Qt widgets; production uses the native platform picker.
 	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
+	check(filenameLabel("Battlefield 6") == "Battlefield 6", "friendly filename label preserved");
+	check(filenameLabel("  bad/name:%CCYY?.  ") == "bad_name__CCYY_", "unsafe separators and OBS tokens removed");
+	check(filenameLabel("...").isEmpty(), "empty filename label rejected");
+	check(recordingFilenameFormat("%CCYY-%MM-%DD", "Battlefield 6", "bf6.exe", true, true) ==
+	      "Battlefield 6_%CCYY-%MM-%DD", "preset prefix wins and preserves OBS template");
+	check(recordingFilenameFormat("custom/%hh-%mm", "", "bf6.EXE", true, true) ==
+	      "custom/bf6_%hh-%mm", "fallback preserves template subdirectories and strips executable suffix");
+	check(recordingFilenameFormat("original", "Label", "bf6.exe", false, true) == "bf6_original",
+	      "fallback works independently of preset mode");
+	check(recordingFilenameFormat("original", "", "", true, true) == "original", "no match preserves template");
+	check(recordingFilenameFormat("original", "Label", "bf6.exe", false, false) == "original", "disabled preserves template");
+
 	{
 		QJsonObject asset{{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
 			{"browser_download_url", "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
@@ -849,7 +862,7 @@ int main(int argc, char **argv)
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *table = editor->findChild<QTableWidget *>("presetTable");
-		check(table->columnCount() == 3 && table->item(0, 2)->text() == "GameA.exe",
+		check(table->columnCount() == 4 && table->item(0, 2)->text() == "GameA.exe",
 		      "editor displays saved game associations");
 		table->setCurrentCell(1, 2);
 		editor->findChild<QPushButton *>("linkRunningGame")->click();
@@ -930,6 +943,91 @@ int main(int argc, char **argv)
 		      "filtered single application is linkable");
 		picker->reject();
 		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+
+	{
+		const auto prefs = temp.filePath("filenames.ini");
+		const auto folder = temp.filePath("recording-name-test");
+		QDir().mkpath(folder);
+		{
+			QSettings settings(prefs, QSettings::IniFormat);
+			settings.setValue("filenamePreset", true);
+			settings.setValue("filenameFallback", true);
+			settings.beginWriteArray("presets", 1);
+			settings.setArrayIndex(0);
+			settings.setValue("name", "BF6");
+			settings.setValue("path", folder);
+			settings.setValue("filenameLabel", "Battlefield 6");
+			settings.endArray();
+		}
+		config_set_string(profile, "Output", "Mode", "Simple");
+		config_set_string(profile, "SimpleOutput", "FilePath", folder.toUtf8().constData());
+		config_set_string(profile, "Output", "FilenameFormatting", "%CCYY-%MM-%DD %hh-%mm-%ss");
+		GameSnapshot snapshot{{{"bf6.exe", true}}};
+		FolderDock dock(nullptr, prefs, {}, true, [&snapshot] { return snapshot; });
+		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(get("Output", "FilenameFormatting") == "Battlefield 6_%CCYY-%MM-%DD %hh-%mm-%ss",
+		      "recording starting supplies prefix with custom label before original format");
+		app.processEvents();
+		check(get("Output", "FilenameFormatting") == "%CCYY-%MM-%DD %hh-%mm-%ss",
+		      "failed start restores original format on next event loop");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(get("Output", "FilenameFormatting").count("Battlefield 6_") == 1, "repeated starts never compound prefix");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTED);
+		check(get("Output", "FilenameFormatting") == "%CCYY-%MM-%DD %hh-%mm-%ss", "started event restores saved format");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		config_set_string(profile, "SimpleOutput", "FilePath", temp.path().toUtf8().constData());
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(get("Output", "FilenameFormatting").startsWith("bf6_"), "unconfigured destination uses executable fallback");
+		config_set_string(profile, "Output", "FilenameFormatting", "other-plugin-change");
+		app.processEvents();
+		check(get("Output", "FilenameFormatting") == "other-plugin-change", "does not overwrite a later template edit");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		snapshot.processes.clear();
+		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(get("Output", "FilenameFormatting") == "other-plugin-change", "exited executable leaves filename unchanged");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		config_set_string(profile, "SimpleOutput", "FilePath", folder.toUtf8().constData());
+		config_set_default_string(profile, "Output", "FilenameFormatting", "default-format");
+		config_remove_value(profile, "Output", "FilenameFormatting");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(get("Output", "FilenameFormatting") == "Battlefield 6_default-format", "default format gets prefix");
+		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
+		check(!config_has_user_value(profile, "Output", "FilenameFormatting") && get("Output", "FilenameFormatting") == "default-format", "profile switch restores default without adding user override");
+		event(OBS_FRONTEND_EVENT_PROFILE_CHANGED);
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		check(table->columnCount() == 4 && table->item(0, 3)->text() == "Battlefield 6", "filename label loads in fourth column");
+		editor->findChild<QPushButton *>("filenameSettings")->click();
+		auto *names = editor->findChild<QDialog *>("filenameEditor");
+		check(names && names->findChild<QPushButton *>("filenamePresetToggle")->isChecked(), "filename preferences persist");
+		names->resize(440, 240);
+		for (int pass = 0; pass < 3; ++pass) app.processEvents();
+		for (auto *label : names->findChildren<QLabel *>())
+			if (label->wordWrap() && !label->text().isEmpty())
+				check(label->height() >= label->heightForWidth(label->width()), "narrow filename dialog does not clip help text");
+
+		names->findChild<QPushButton *>("filenamePresetToggle")->click();
+		names->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		editor->findChild<QPushButton *>("filenameSettings")->click();
+		names = editor->findChild<QDialog *>("filenameEditor");
+		check(names->findChild<QPushButton *>("filenamePresetToggle")->isChecked(), "cancel discards filename setting edits");
+		names->reject();
+		table->item(0, 3)->setText("bad%name");
+		editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+		check(editor->isVisible() && !editor->findChild<QLabel *>("presetError")->text().isEmpty(), "unsafe label validation keeps editor open");
+		table->item(0, 3)->setText("Renamed game");
+		editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+		QSettings persisted(prefs, QSettings::IniFormat);
+		persisted.beginReadArray("presets"); persisted.setArrayIndex(0);
+		check(persisted.value("filenameLabel").toString() == "Renamed game", "preset filename labels save atomically");
+		persisted.endArray();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
 	config_close(profile);

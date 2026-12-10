@@ -58,7 +58,7 @@ endif()
 
 foreach(rfd_target ${CMAKE_PROJECT_NAME} folder-dock-tests folder-dock-screenshots)
   if(TARGET ${rfd_target})
-    target_sources(${rfd_target} PRIVATE src/about-updates.cpp src/updates.qrc)
+    target_sources(${rfd_target} PRIVATE src/about-updates.cpp src/recording-filenames.cpp src/updates.qrc)
     target_link_libraries(${rfd_target} PRIVATE Qt6::Network)
     target_compile_definitions(${rfd_target} PRIVATE RFD_VERSION="${PROJECT_VERSION}")
     set_target_properties(${rfd_target} PROPERTIES AUTORCC ON)

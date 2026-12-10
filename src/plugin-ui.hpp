@@ -172,7 +172,7 @@ QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
 QPushButton:focus { border: 1px solid #7fa7ff; }
 QPushButton:disabled { color: %6; background: %2; }
-QPushButton:checked, QPushButton#installUpdate { background: #2856cf; color: white; border-color: #6687e1; }
+QPushButton:checked, QPushButton#installUpdate, QPushButton#filenameSave { background: #2856cf; color: white; border-color: #6687e1; }
 QPushButton#autoGamePreset, QPushButton#automaticFolderChange { padding: 0; border: none; background: transparent; }
 QPushButton#aboutUpdatesButton { background: transparent; border: none; padding: 4px; }
 QPushButton#aboutUpdatesButton:hover { background: %3; }

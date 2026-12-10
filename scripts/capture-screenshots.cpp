@@ -151,6 +151,7 @@ int main(int argc, char **argv)
       settings.setValue("name", names[i]);
       if (i == 0)
 	      settings.setValue("game", "ExampleGame.exe");
+      settings.setValue("filenameLabel", "Example Game");
       settings.setValue("path", i == 0 ? current : QDir(sampleRoot).filePath(names[i]));
     }
     settings.endArray();
@@ -240,8 +241,14 @@ int main(int argc, char **argv)
 	  auto *editor = dock.findChild<QDialog *>("presetEditor");
 	  if (!editor)
 		  return 1;
-	  editor->resize(700, 390);
+	  editor->resize(960, 420);
 	  capture(editor, "presets");
+	  editor->findChild<QPushButton *>("filenameSettings")->click();
+	  auto *filenameEditor = editor->findChild<QDialog *>("filenameEditor");
+	  filenameEditor->findChild<QPushButton *>("filenamePresetToggle")->setChecked(true);
+	  capture(filenameEditor, "recording-filenames");
+	  filenameEditor->reject();
+	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	  editor->findChild<QPushButton *>("linkRunningGame")->click();
 	  auto *gamePicker = editor->findChild<QDialog *>("runningGamePicker");
 	  if (!gamePicker)

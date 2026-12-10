@@ -39,10 +39,24 @@ private:
 	void selectDestination();
 	void finishSelection(const QString &folder);
 	void editPresets();
+	void editFilenames();
+	void prepareRecordingFilename();
+	void restoreRecordingFilename();
+	QString activeFilenameLabel() const;
+	QHash<QString, QString> filenameLabels_;
+	bool prefixPreset_ = false;
+	bool prefixFallback_ = false;
+	QString fallbackExecutable_;
+	qint64 fallbackObservedAt_ = -10000;
+	QString originalFilenameFormat_;
+	QString suppliedFilenameFormat_;
+	bool originalFilenameUser_ = false;
+	bool filenameOverride_ = false;
 	void loadLocations();
 	bool saveLocations(const QList<QPair<QString, QString>> *candidate = nullptr,
 			   const QHash<QString, FolderVolume> *bindings = nullptr,
-			   const QHash<QString, QString> *games = nullptr);
+			   const QHash<QString, QString> *games = nullptr,
+			   const QHash<QString, QString> *labels = nullptr);
 	void updateLocations();
 	void updatePresetMenu();
 	void scanGames();

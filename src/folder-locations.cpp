@@ -2,6 +2,7 @@
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
 #include "plugin-ui.hpp"
+#include "filename-prefix.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QFileIconProvider>
@@ -34,6 +35,8 @@ void FolderDock::loadLocations()
 		automatic_->setChecked(settings_->value("autoStop", false).toBool());
 		QSignalBlocker gameBlock(gameAuto_);
 		gameAuto_->setChecked(settings_->value("autoGame", false).toBool());
+		prefixPreset_ = settings_->value("filenamePreset", false).toBool();
+		prefixFallback_ = settings_->value("filenameFallback", false).toBool();
 		recentPaths_ = settings_->value("recentPaths").toStringList();
 		recentPaths_.removeDuplicates();
 		while (recentPaths_.size() > 10)
@@ -46,6 +49,7 @@ void FolderDock::loadLocations()
 			if (!name.isEmpty() && !path.isEmpty())
 				locations_.append({name, path});
 			games_.insert(name, settings_->value("game").toString());
+			filenameLabels_.insert(name, settings_->value("filenameLabel").toString());
 			const FolderVolume volume{QByteArray::fromBase64(settings_->value("device").toByteArray()),
 				settings_->value("volumeRoot").toString()};
 			if (volume.known()) volumes_.insert(normalizedFolder(path), volume);
@@ -57,13 +61,15 @@ void FolderDock::loadLocations()
 }
 
 bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
-			       const QHash<QString, FolderVolume> *bindings, const QHash<QString, QString> *games)
+			       const QHash<QString, FolderVolume> *bindings, const QHash<QString, QString> *games,
+			       const QHash<QString, QString> *labels)
 {
 	if (!settings_)
 		return true;
 	const auto &entries = candidate ? *candidate : locations_;
 	const auto &volumes = bindings ? *bindings : volumes_;
 	const auto &gameEntries = games ? *games : games_;
+	const auto &labelEntries = labels ? *labels : filenameLabels_;
 	QTemporaryDir staging;
 	bool saved = staging.isValid();
 	if (saved) {
@@ -71,6 +77,8 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 		QSettings settings(stagedFile, QSettings::IniFormat);
 		settings.setValue("autoStop", automatic_->isChecked());
 		settings.setValue("autoGame", gameAuto_->isChecked());
+		settings.setValue("filenamePreset", prefixPreset_);
+		settings.setValue("filenameFallback", prefixFallback_);
 		settings.setValue("recentPaths", recentPaths_);
 		settings.beginWriteArray("presets", static_cast<int>(entries.size()));
 		for (int index = 0; index < entries.size(); ++index) {
@@ -78,6 +86,7 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 			settings.setValue("name", entries[index].first);
 			settings.setValue("path", entries[index].second);
 			settings.setValue("game", gameEntries.value(entries[index].first));
+			settings.setValue("filenameLabel", labelEntries.value(entries[index].first));
 			const auto volume = volumes.value(normalizedFolder(entries[index].second));
 			settings.setValue("device", volume.device.toBase64());
 			settings.setValue("volumeRoot", volume.root);
@@ -163,16 +172,17 @@ void FolderDock::editPresets()
 	PluginUi::apply(dialog, PluginUi::appearance(this));
 	dialog->setWindowTitle(tr("Recording folder presets"));
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	dialog->resize(820, 420);
+	dialog->resize(960, 420);
+	dialog->setMinimumSize(720, 360);
 	auto *layout = new QVBoxLayout(dialog);
 	layout->setContentsMargins(16, 16, 16, 16);
 	layout->setSpacing(12);
 	auto *management = new QHBoxLayout;
 	layout->addLayout(management);
-	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 3, dialog);
+	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 4, dialog);
 	table->setObjectName("presetTable");
 	table->setAccessibleName(tr("Recording folder presets"));
-	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Linked game (optional)")});
+	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Linked game (optional)"), tr("Filename label (optional)")});
 	table->verticalHeader()->hide();
 	table->setShowGrid(true);
 	table->verticalHeader()->setDefaultSectionSize(qMax(32, table->fontMetrics().height() + 12));
@@ -181,7 +191,9 @@ void FolderDock::editPresets()
 	table->setCornerButtonEnabled(false);
 	table->horizontalHeader()->setStretchLastSection(false);
 	table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-	table->setColumnWidth(0, 160);
+	table->setColumnWidth(0, 130);
+	table->setColumnWidth(3, 180);
+	table->horizontalHeaderItem(3)->setToolTip(tr("Literal name placed before OBS’s filename. Enable it in Filenames. Leave blank to use executable fallback or the original filename."));
 	table->setColumnWidth(2, 200);
 	table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	table->setSelectionMode(QAbstractItemView::SingleSelection);
@@ -189,6 +201,7 @@ void FolderDock::editPresets()
 		table->setItem(row, 0, new QTableWidgetItem(locations_[row].first));
 		table->setItem(row, 1, new QTableWidgetItem(locations_[row].second));
 		table->setItem(row, 2, new QTableWidgetItem(games_.value(locations_[row].first)));
+		table->setItem(row, 3, new QTableWidgetItem(filenameLabels_.value(locations_[row].first)));
 	}
 	layout->addWidget(table);
 	auto updateTooltips = [table] {
@@ -224,6 +237,11 @@ void FolderDock::editPresets()
 		tr("Link the game executable, not its launcher. You can also type the executable name in the table."));
 	tools->addWidget(linkGame);
 	tools->addStretch();
+	auto *filenames = new PluginUi::StableButton(tr("Filenames…"), dialog);
+	filenames->setObjectName("filenameSettings");
+	filenames->setToolTip(tr("Configure filename prefixes. Save preset edits first to include them in the preview."));
+	tools->addWidget(filenames);
+	connect(filenames, &QPushButton::clicked, this, &FolderDock::editFilenames);
 	layout->addLayout(tools);
 	connect(linkGame, &QPushButton::clicked, dialog, [this, dialog, table] {
 		const int row = table->currentRow();
@@ -355,6 +373,7 @@ void FolderDock::editPresets()
 		table->setItem(row, 0, new QTableWidgetItem);
 		table->setItem(row, 1, new QTableWidgetItem);
 		table->setItem(row, 2, new QTableWidgetItem);
+		table->setItem(row, 3, new QTableWidgetItem);
 		table->setCurrentCell(row, 0);
 		table->editItem(table->item(row, 0));
 	});
@@ -405,6 +424,7 @@ void FolderDock::editPresets()
 		QList<QPair<QString, QString>> entries;
 		QStringList names;
 		QHash<QString, QString> gameEntries;
+		QHash<QString, QString> labelEntries;
 		QStringList gameKeys;
 		for (int row = 0; row < table->rowCount(); ++row) {
 			const QString name = table->item(row, 0) ? table->item(row, 0)->text().trimmed() : QString();
@@ -435,6 +455,12 @@ void FolderDock::editPresets()
 				gameKeys.append(gameKey);
 				gameEntries.insert(name, game);
 			}
+			const auto label = table->item(row, 3) ? table->item(row, 3)->text().trimmed() : QString();
+			if (!label.isEmpty() && filenameLabel(label) != label) {
+				reportError(row, 3, tr("Use up to 80 characters without filename separators, trailing dots, or % formatting tokens."));
+				return;
+			}
+			labelEntries.insert(name, label);
 			names.append(name);
 			entries.append({name, QDir::toNativeSeparators(QDir::cleanPath(path))});
 		}
@@ -458,7 +484,7 @@ void FolderDock::editPresets()
 			if (!bindings.value(key).known() && QFileInfo(entry.second).isDir())
 				bindings.insert(key, folderVolume(entry.second));
 		}
-		const bool saved = saveLocations(&entries, &bindings, &gameEntries);
+		const bool saved = saveLocations(&entries, &bindings, &gameEntries, &labelEntries);
 
 		if (!saved) {
 			reportError(-1, 0, notice_);
@@ -466,6 +492,7 @@ void FolderDock::editPresets()
 		}
 		locations_ = entries;
 		games_ = gameEntries;
+		filenameLabels_ = labelEntries;
 		gameApplied_.clear();
 		gameCandidate_.clear();
 		volumes_ = bindings;

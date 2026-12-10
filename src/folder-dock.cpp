@@ -213,7 +213,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 		gameCandidate_.clear();
 		gameRetryAt_ = 0;
 		saveLocations();
-		if (enabled && gameAuto_->isEnabled()) {
+		if ((enabled && gameAuto_->isEnabled()) || prefixFallback_) {
 			gameTimer_->start();
 			scanGames();
 		} else
@@ -310,8 +310,10 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	connect(brand, &QPushButton::clicked, aboutButton, &QPushButton::click);
 	connect(aboutButton, &QPushButton::clicked, about, [about] { about->show(); about->raise(); about->activateWindow(); });
 	loadLocations();
-	if (gameAuto_->isChecked() && gameAuto_->isEnabled())
+	if ((gameAuto_->isChecked() && gameAuto_->isEnabled()) || prefixFallback_) {
 		gameTimer_->start();
+		QTimer::singleShot(0, this, &FolderDock::scanGames);
+	}
 	connect(choose_, &QPushButton::clicked, this, [this] { chooseFolder(); });
 	connect(open_, &QPushButton::clicked, this, [this] {
 		if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path_->text())))
@@ -329,6 +331,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 
 FolderDock::~FolderDock()
 {
+	restoreRecordingFilename();
 	shuttingDown_ = true;
 	if (healthCancel_) healthCancel_->store(true);
 	gamePool_.waitForDone();
@@ -787,7 +790,12 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		}
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTING:
+		dock->prepareRecordingFilename();
+		dock->recordingStopping_ = false;
+		dock->recordingBusy_ = true;
+		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
+		dock->restoreRecordingFilename();
 		dock->recordingStopping_ = false;
 		dock->recordingBusy_ = true;
 		break;
@@ -818,6 +826,8 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		dock->replayBusy_ = false;
 		break;
 	case OBS_FRONTEND_EVENT_PROFILE_CHANGING:
+		dock->restoreRecordingFilename();
+		dock->fallbackExecutable_.clear();
 		if (dock->healthCancel_) dock->healthCancel_->store(true);
 		dock->operation_ = Operation::Idle;
 		dock->automaticChange_ = false;
@@ -838,6 +848,7 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		dock->gameCandidate_.clear();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
+		dock->restoreRecordingFilename();
 		dock->operation_ = Operation::Idle;
 		dock->automaticChange_ = false;
 		dock->shuttingDown_ = true;
@@ -854,7 +865,7 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 
 void FolderDock::scanGames()
 {
-	if (shuttingDown_ || profileChanging_ || !gameAuto_->isChecked() || !gameAuto_->isEnabled() || gameScanPending_)
+	if (shuttingDown_ || profileChanging_ || (!gameAuto_->isChecked() && !prefixFallback_) || (!gameAuto_->isEnabled() && !prefixFallback_) || gameScanPending_)
 		return;
 	bool linked = false;
 	for (const auto &game : games_)
@@ -862,7 +873,7 @@ void FolderDock::scanGames()
 			linked = true;
 			break;
 		}
-	if (!linked)
+	if (!linked && !prefixFallback_)
 		return;
 	if (gameProbe_) {
 		applyGameSnapshot(gameProbe_());
@@ -878,7 +889,7 @@ void FolderDock::scanGames()
 			[this, revision, generation, snapshot] {
 				gameScanPending_ = false;
 				if (!shuttingDown_ && revision == profileRevision_ &&
-				    generation == gameScanGeneration_ && gameAuto_->isChecked())
+				    generation == gameScanGeneration_ && (gameAuto_->isChecked() || prefixFallback_))
 					applyGameSnapshot(snapshot);
 			},
 			Qt::QueuedConnection);
@@ -890,6 +901,29 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 	if (!snapshot.supported)
 		return;
 	const auto match = matchGamePreset(snapshot, locations_, games_);
+	if (prefixFallback_) {
+		QString foreground;
+		for (const auto &process : snapshot.processes) {
+			if (!process.foreground || !selectableGameApplication(process)) continue;
+			const auto name = process.executable.toCaseFolded();
+			if (QStringList{"explorer.exe", "steam.exe", "epicgameslauncher.exe", "obs64.exe"}.contains(name)) continue;
+			foreground = process.executable;
+		}
+#ifndef Q_OS_WIN
+		if (match.preset >= 0) foreground = games_.value(locations_[match.preset].first);
+#endif
+		if (!foreground.isEmpty()) {
+			fallbackExecutable_ = foreground;
+			fallbackObservedAt_ = now();
+		} else {
+			bool stillRunning = false;
+			for (const auto &process : snapshot.processes)
+				if (gameExecutableKey(process.executable) == gameExecutableKey(fallbackExecutable_)) stillRunning = true;
+			if (stillRunning) fallbackObservedAt_ = now();
+			else fallbackExecutable_.clear();
+		}
+	}
+	if (!gameAuto_->isChecked()) return;
 	if (match.preset < 0) {
 		gameCandidate_.clear();
 		if (!match.anyRunning)
