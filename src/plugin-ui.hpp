@@ -290,7 +290,6 @@ protected:
 	{
 		QPainter p(this);
 		p.setRenderHint(QPainter::Antialiasing);
-		const bool light = palette().color(QPalette::Window).lightness() >= 128;
 		if (underMouse() && isEnabled()) {
 			p.setPen(Qt::NoPen); p.setBrush(palette().color(QPalette::Button));
 			p.drawRoundedRect(rect().adjusted(0, 1, -1, -1), 4, 4);
