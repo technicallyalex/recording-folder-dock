@@ -1003,6 +1003,14 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *table = editor->findChild<QTableWidget *>("presetTable");
 		check(table->columnCount() == 4 && table->item(0, 3)->text() == "Battlefield 6", "filename label loads in fourth column");
+		check(editor->windowFlags().testFlag(Qt::FramelessWindowHint), "preset manager uses a single custom titlebar");
+		auto *maximize = editor->findChild<QAbstractButton *>("presetMaximize");
+		check(maximize && !maximize->accessibleName().isEmpty(), "custom maximize control has an accessible name");
+		maximize->click(); app.processEvents();
+		check(editor->isMaximized() && maximize->accessibleName().contains("Restore"), "maximize changes state and accessible action");
+		maximize->click(); app.processEvents();
+		check(!editor->isMaximized(), "restore returns preset manager to normal window");
+
 		editor->findChild<QPushButton *>("filenameSettings")->click();
 		auto *names = editor->findChild<QDialog *>("filenameEditor");
 		check(names && names->findChild<QPushButton *>("filenamePresetToggle")->isChecked(), "filename preferences persist");
@@ -1029,6 +1037,20 @@ int main(int argc, char **argv)
 		check(persisted.value("filenameLabel").toString() == "Renamed game", "preset filename labels save atomically");
 		persisted.endArray();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		dock.findChild<QPushButton *>("editPresets")->click();
+		editor = dock.findChild<QDialog *>("presetEditor");
+		check(editor != nullptr, "preset manager reopens after save");
+		editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->setText("Unsaved edit");
+		check(editor->findChild<QAbstractButton *>("presetWindowClose") != nullptr, "reopened preset manager retains close control");
+		editor->findChild<QAbstractButton *>("presetWindowClose")->click();
+		check(!editor->isVisible(), "custom close dismisses preset manager");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		dock.findChild<QPushButton *>("editPresets")->click();
+		editor = dock.findChild<QDialog *>("presetEditor");
+		check(editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->text() == "Renamed game", "custom close discards unsaved preset edits");
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);
