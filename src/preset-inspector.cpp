@@ -146,11 +146,9 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	filenameRow->setSpacing(8);
 	filenames_ = new PluginUi::StableButton(tr("Recording filename options…"), filenameOptions_);
 	filenames_->setObjectName("filenameSettings");
-	filenames_->setProperty("presetQuietAction", true);
 	filenames_->setToolTip(tr("Choose whether to add preset labels or executable names before OBS’s filename. These options apply to all recordings; the label above belongs to this preset."));
 	filenameRow->addWidget(filenames_);
 	filenameRow->addStretch();
-	filenameRow->addWidget(new QLabel(tr("All recordings"), filenameOptions_));
 	sections_[3]->addWidget(filenameOptions_);
 	form->addStretch();
 	scroll_->setWidget(content);
