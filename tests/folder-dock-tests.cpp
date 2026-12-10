@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "dock-icons.hpp"
+#include "plugin-ui.hpp"
+#include "update-release.hpp"
+#include "about-updates.hpp"
 #include <util/config-file.h>
 #include <QApplication>
+#include <QSettings>
+#include <QComboBox>
 #include <QMenu>
 #include <QDialogButtonBox>
 #include <QTableWidget>
@@ -14,6 +20,12 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QTemporaryDir>
+#include <QToolTip>
+#include <QKeyEvent>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QEnterEvent>
+#include <QAbstractItemView>
 #include <cstdio>
 #include <cstdlib>
 
@@ -49,6 +61,8 @@ void event(obs_frontend_event type)
 
 extern "C" {
 config_t *obs_frontend_get_profile_config(void) { return profile; }
+bool obs_frontend_streaming_active(void) { return false; }
+bool obs_frontend_virtualcam_active(void) { return false; }
 bool obs_frontend_recording_active(void) { return recording; }
 bool obs_frontend_replay_buffer_active(void) { return replay; }
 void obs_frontend_recording_stop(void) { ++stopRecordingCalls; }
@@ -72,6 +86,41 @@ int main(int argc, char **argv)
 	// Headless tests need Qt widgets; production uses the native platform picker.
 	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
+	{
+		QJsonObject asset{{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
+			{"browser_download_url", "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
+			{"digest", "sha256:" + QString(64, 'a')}};
+		const auto now = QDateTime::currentDateTimeUtc();
+		check(updateCheckDue({}, now), "first automatic update check is due without a saved timestamp");
+		check(!updateCheckDue(now.addSecs(-60), now), "recent checks are throttled");
+		check(updateCheckDue(now.addSecs(-86400), now), "daily automatic check becomes due");
+		check(updateCheckDue(now.addSecs(3600), now), "clock changes cannot suppress checks indefinitely");
+		QJsonObject release{{"tag_name", "v9.0.0"}, {"assets", QJsonArray{asset}}, {"body", "Release notes"}};
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").newer, "newer stable release detected");
+		check(!parseUpdateRelease(release, "10.0.0", "windows-x64.zip").newer, "development builds are never downgraded");
+		check(!parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(), "verified matching package accepted");
+		check(parseUpdateRelease(release, "1.6.0", "linux-x86_64.tar.gz").url.isEmpty(), "wrong platform package rejected");
+		asset.remove("digest"); release["assets"] = QJsonArray{asset};
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(), "missing digest disables installation");
+		asset["digest"] = "sha256:" + QString(64, 'a');
+		asset["browser_download_url"] = "https://example.com/package.zip"; release["assets"] = QJsonArray{asset};
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(), "external download host rejected");
+#ifdef Q_OS_WIN
+		asset["browser_download_url"] = "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip";
+		release["assets"] = QJsonArray{asset};
+		AboutUpdates about(nullptr, {}, [] { return true; });
+		about.preview(release);
+		check(about.findChild<QPushButton *>("installUpdate")->isEnabled(), "verified release offers installation");
+		about.findChild<QPushButton *>("installUpdate")->click();
+		check(about.findChild<QLabel *>("updateStatus")->text().contains("available"), "busy OBS never starts an update download");
+#endif
+
+		release["prerelease"] = true;
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").version.isEmpty(), "prerelease excluded");
+		release["prerelease"] = false; release["tag_name"] = "v1.6.0-rc1";
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").version.isEmpty(), "malformed stable version rejected");
+	}
+
 	QTemporaryDir temp;
 	check(temp.isValid(), "temporary directory");
 	const QString ini = temp.filePath("profile.ini");
@@ -530,8 +579,8 @@ int main(int argc, char **argv)
 	{
 		FolderDock dock(nullptr, {}, {}, true);
 		check(dock.findChild<QWidget *>("dockNotice")->isHidden(), "normal dock has no status panel");
-		check(!dock.findChild<QPushButton *>("chooseFolder")->icon().isNull(),
-		      "choose folder has an outline icon");
+		check(!dock.findChild<QPushButton *>("chooseFolder")->accessibleName().isEmpty(),
+		      "choose folder keeps an explicit accessible action name");
 		check(!dock.findChild<QPushButton *>("editPresets")->icon().isNull(),
 		      "configure presets keeps a visible plus icon");
 		dock.findChild<QPushButton *>("editPresets")->click();
@@ -556,6 +605,332 @@ int main(int argc, char **argv)
 		FolderDock dock(nullptr, {}, {}, false);
 		check(dock.findChild<QLabel *>("folderAccess")->property("checking").toBool(),
 		      "new asynchronous check starts in a neutral pending state");
+	}
+	{
+		const auto observed = runningGames();
+		check(observed.supported == gameDetectionSupported(),
+		      "native process collector reports sandbox support correctly");
+		if (observed.supported)
+			check(!observed.processes.isEmpty(), "native process collector can enumerate executables");
+		const QList<QPair<QString, QString>> presets{{"A", "pathA"}, {"B", "pathB"}};
+		const QHash<QString, QString> games{{"A", "GameA.exe"}, {"B", "GameB.exe"}};
+		check(matchGamePreset({{{"Other.exe", true}}, true}, presets, games).preset == -1,
+		      "unlinked applications do not select presets");
+		check(matchGamePreset({{{"GameA.exe", false}}, true}, presets, games).preset == 0,
+		      "one linked running game is selected");
+		check(matchGamePreset({{{"GameA.exe", false}, {"GameB.exe", false}}, true}, presets, games).preset ==
+			      -1,
+		      "ambiguous games never select an arbitrary preset");
+		check(matchGamePreset({{{"GameA.exe", false}, {"GameB.exe", true}}, true}, presets, games).preset == 1,
+		      "foreground linked game wins");
+		check(matchGamePreset({{{"GameA.exe", false}, {"GameA.exe", false}}, true}, presets, games).preset == 0,
+		      "duplicate process instances are one match");
+		check(matchGamePreset({{{"GameA.exe", true}}, false}, presets, games).preset == -1,
+		      "unsupported sandbox detection never matches");
+	}
+	{
+		const auto confirmed = DockIcons::icon(DockIcons::Confirmed).pixmap(24, 24).toImage();
+		check(qAlpha(confirmed.pixel(12, 5)) > 240, "confirmation indicator has a solid circle");
+		check(PluginUi::contrastRatio(QColor("#1d1f26"), PluginUi::readableLink(QColor("#1d1f26"), Qt::blue, Qt::white)) >= 4.5, "dark About links meet text contrast");
+		check(PluginUi::contrastRatio(Qt::white, PluginUi::readableLink(Qt::white, QColor("#78b7ff"), Qt::black)) >= 4.5, "light About links meet text contrast");
+		check(qAlpha(confirmed.pixel(10, 15)) == 0, "confirmation check is a transparent cutout");
+		const auto small = DockIcons::icon(DockIcons::LogoBadge).pixmap(24, 24).toImage();
+		const auto large = DockIcons::icon(DockIcons::LogoBadge).pixmap(48, 48).toImage();
+		check(qAlpha(small.pixel(1, 12)) > 0 && qAlpha(large.pixel(2, 24)) > 0, "logo badge uses the same proportional surface at both sizes");
+	}
+	const QString gamePreferences = temp.filePath("game-settings.ini");
+	{
+		FolderDock dock(nullptr, temp.filePath("unlinked-game.ini"), {}, true,
+				[] { return GameSnapshot{{}, true}; });
+		auto *button = dock.findChild<QPushButton *>("autoGamePreset");
+		auto *help = dock.findChild<QLabel *>("gameSetupHelp");
+		check(help->isHidden(), "game setup instructions stay hidden when automatic switching is off");
+		button->setChecked(true);
+		check(!help->isHidden() && help->text().contains("No games linked"),
+		      "enabling automatic switching without links explains setup");
+		button->setChecked(false);
+		check(help->isHidden(), "turning automatic switching off hides setup instructions");
+		dock.show();
+		for (const QSize size : {QSize(240, 180), QSize(300, 650), QSize(600, 450), QSize(240, 300)}) {
+			dock.resize(size);
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			auto *scroll = dock.findChild<QScrollArea *>("dockScrollArea");
+			check(scroll->horizontalScrollBar()->maximum() == 0, "dock never requires horizontal scrolling");
+			const auto textHeight = button->fontMetrics().boundingRect(QRect(0, 0, button->width() - 84, 1000), Qt::TextWordWrap, button->text()).height();
+			check(textHeight <= button->height() - 8, "switch label fits after live resize");
+		}
+		dock.resize(240, 180);
+		for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+		auto *scroll = dock.findChild<QScrollArea *>("dockScrollArea");
+		check(dock.width() >= 260 && dock.height() >= 300, "dock rejects unusably small dimensions");
+		check(scroll->verticalScrollBar()->maximum() == 0, "normal dock minimum size exposes every main control");
+		scroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
+		QApplication::processEvents();
+		check(scroll->viewport()->rect().contains(dock.findChild<QPushButton *>("aboutUpdatesButton")->mapTo(scroll->viewport(), dock.findChild<QPushButton *>("aboutUpdatesButton")->rect().center())), "minimum-size dock keeps footer reachable");
+		dock.resize(300, 700);
+		for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+		auto geometrySnapshot = [&dock] {
+			QList<QRect> result;
+			for (auto *widget : dock.findChildren<QPushButton *>())
+				if (widget->isVisibleTo(&dock)) result.append(QRect(widget->mapTo(&dock, QPoint()), widget->size()));
+			return result;
+		};
+		const auto stableGeometry = geometrySnapshot();
+		auto labelInk = [](QPushButton *target) {
+			QList<QPoint> pixels;
+			const auto image = target->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+			const auto ink = target->palette().color(QPalette::ButtonText).rgba();
+			for (int y = 4; y < image.height() - 4; ++y)
+				for (int x = 8; x < image.width() - 8; ++x)
+					if (image.pixel(x, y) == ink) pixels.append(QPoint(x, y));
+			return pixels;
+		};
+		for (const auto &name : {"chooseFolder", "presets", "autoGamePreset", "aboutUpdatesButton"}) {
+			auto *target = dock.findChild<QPushButton *>(name);
+			const auto normalInk = labelInk(target);
+			target->setAttribute(Qt::WA_UnderMouse, true);
+			QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(target->mapToGlobal(QPoint(5, 5))));
+			QApplication::sendEvent(target, &enter);
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			check(geometrySnapshot() == stableGeometry, "hover does not move or resize dock controls");
+			check(labelInk(target) == normalInk, "hover keeps label and icon ink in identical positions");
+			target->setAttribute(Qt::WA_UnderMouse, false);
+			QEvent leave(QEvent::Leave);
+			QApplication::sendEvent(target, &leave);
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			check(geometrySnapshot() == stableGeometry, "leaving hover preserves dock geometry");
+			target->setFocus();
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			check(geometrySnapshot() == stableGeometry, "keyboard focus preserves dock geometry");
+		}
+
+
+		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
+		auto *about = dock.findChild<QDialog *>("aboutUpdates");
+		auto *appearance = about->findChild<QComboBox *>("appearanceChoice");
+		check(about->findChildren<QDialogButtonBox *>().isEmpty(), "About has no duplicate footer close button");
+		for (int mode : {1, 2, 0}) {
+			appearance->setCurrentIndex(mode);
+			appearance->showPopup();
+			QApplication::processEvents();
+			auto *view = appearance->view();
+			check(PluginUi::contrastRatio(view->palette().color(QPalette::Text), view->palette().color(QPalette::Base)) >= 4.5, "unselected appearance options remain readable in every mode");
+			check(PluginUi::contrastRatio(view->palette().color(QPalette::HighlightedText), view->palette().color(QPalette::Highlight)) >= 4.5, "selected appearance option remains readable");
+			appearance->hidePopup();
+		}
+		check(!dock.findChild<QPushButton *>("chooseFolder")->icon().isNull() && !dock.findChild<QPushButton *>("recents")->icon().isNull(), "dock action and dropdown icons are restored");
+
+		appearance->setCurrentIndex(2);
+		check(dock.palette().color(QPalette::Window).lightness() > 128, "custom Light applies to dock");
+		check(about->palette().color(QPalette::Window).lightness() > 128, "custom Light applies to dialog");
+		appearance->setCurrentIndex(1);
+		check(dock.palette().color(QPalette::Window).lightness() < 128, "custom Dark applies independently of host");
+		QSettings persisted(temp.filePath("unlinked-game.ini"), QSettings::IniFormat);
+		check(persisted.value("appearance").toInt() == 1, "custom appearance persists");
+		const auto originalHostPalette = QApplication::palette();
+		auto hostPalette = originalHostPalette;
+		hostPalette.setColor(QPalette::Window, QColor("#31363b"));
+		hostPalette.setColor(QPalette::Base, QColor("#232629"));
+		hostPalette.setColor(QPalette::Button, QColor("#454f58"));
+		hostPalette.setColor(QPalette::Highlight, QColor("#2f6b89"));
+		QApplication::setPalette(hostPalette);
+		appearance->setCurrentIndex(0);
+		event(OBS_FRONTEND_EVENT_THEME_CHANGED);
+		check(dock.palette().color(QPalette::Window) == hostPalette.color(QPalette::Window), "Follow OBS uses exact host background");
+		check(dock.styleSheet().contains("#454f58") && dock.styleSheet().contains("#232629"), "Follow OBS uses host button and input colors");
+		check(dock.palette().color(QPalette::Highlight) == hostPalette.color(QPalette::Highlight), "Follow OBS uses host accent");
+		hostPalette.setColor(QPalette::Window, QColor("#101010"));
+		QApplication::setPalette(hostPalette);
+		event(OBS_FRONTEND_EVENT_THEME_CHANGED);
+		check(dock.palette().color(QPalette::Window) == QColor("#101010"), "OBS theme event updates dock immediately");
+		appearance->setCurrentIndex(1);
+		QApplication::setPalette(originalHostPalette);
+		event(OBS_FRONTEND_EVENT_THEME_CHANGED);
+		check(dock.palette().color(QPalette::Window).lightness() < 128, "explicit Dark override survives host changes");
+
+		button->setFocus();
+		QKeyEvent spaceDown(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+		QKeyEvent spaceUp(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
+		QApplication::sendEvent(button, &spaceDown);
+		QApplication::sendEvent(button, &spaceUp);
+		check(button->isChecked(), "custom switch retains keyboard toggle behavior");
+		about->hide();
+
+	}
+	const QString gameA = temp.filePath("auto/Game A");
+	const QString gameB = temp.filePath("auto/Game B");
+	{
+		QSettings settings(gamePreferences, QSettings::IniFormat);
+		settings.beginWriteArray("presets", 2);
+		settings.setArrayIndex(0);
+		settings.setValue("name", "A");
+		settings.setValue("path", gameA);
+		settings.setValue("game", "GameA.exe");
+		settings.setArrayIndex(1);
+		settings.setValue("name", "B");
+		settings.setValue("path", gameB);
+		settings.setValue("game", "GameB.exe");
+		settings.endArray();
+		settings.sync();
+	}
+	{
+		config_set_string(profile, "Output", "Mode", "Simple");
+		config_set_string(profile, "SimpleOutput", "FilePath",
+				  QDir::toNativeSeparators(temp.path()).toUtf8().constData());
+		GameSnapshot snapshot{{{"GameA.exe", false}}, true};
+		qint64 tick = 0;
+		recording = false;
+		replay = false;
+		FolderDock dock(
+			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
+		auto *automaticGame = dock.findChild<QPushButton *>("autoGamePreset");
+		dock.show();
+		QToolTip::showText(dock.mapToGlobal(QPoint(0, 0)), automaticGame->toolTip(), automaticGame);
+		QWidget *tip = nullptr;
+		for (auto *window : QApplication::topLevelWidgets())
+			if (window->windowType() == Qt::ToolTip)
+				tip = window;
+		check(tip && tip->width() < 800 && tip->height() > automaticGame->fontMetrics().height() * 2,
+		      "game help renders as a compact multiline tooltip");
+		check(automaticGame->accessibleDescription().contains("waits until recording stops"),
+		      "game help exposes recording safety to assistive technology");
+		QToolTip::hideText();
+		auto scan = [&] {
+			tick += 2000;
+			QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		};
+		check(!automaticGame->isChecked(), "game auto mode defaults off");
+		automaticGame->setChecked(true);
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
+		      "game match must stabilize before switching");
+		const int stopBefore = stopRecordingCalls;
+		scan();
+		check(QDir(gameA).exists() && get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "linked game creates and selects its preset folder");
+		check(stopRecordingCalls == stopBefore, "game selection does not stop recordings");
+		check(dock.applyFolder(temp.path(), error), "manual output override succeeds");
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
+		      "same game does not undo a manual override");
+		recording = true;
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTED);
+		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		snapshot = {{{"GameB.exe", true}}, true};
+		scan();
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()) &&
+			      stopRecordingCalls == stopBefore,
+		      "new game waits during recording even with auto-stop enabled");
+		recording = false;
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameB),
+		      "pending game is selected after recording stops");
+		replay = true;
+		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
+		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(false);
+		snapshot = {{{"GameA.exe", true}}, true};
+		scan();
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameB),
+		      "active replay blocks automatic switching when auto-stop is off");
+		replay = false;
+		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "auto game switches once replay is stopped");
+		QSettings saved(gamePreferences, QSettings::IniFormat);
+		check(saved.value("autoGame").toBool(), "game auto mode persists");
+		saved.beginReadArray("presets");
+		saved.setArrayIndex(0);
+		check(saved.value("game").toString() == "GameA.exe", "unrelated preference saves retain game bindings");
+		saved.endArray();
+		// Editor changes remain staged until Save, including a link from the detected list.
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		check(table->columnCount() == 3 && table->item(0, 2)->text() == "GameA.exe",
+		      "editor displays saved game associations");
+		table->setCurrentCell(1, 2);
+		editor->findChild<QPushButton *>("linkRunningGame")->click();
+		auto *picker = editor->findChild<QDialog *>("runningGamePicker");
+		check(picker && picker->findChild<QComboBox *>("runningGameList")->count() == 1,
+		      "running game picker lists injected executable");
+		picker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+		check(table->item(1, 2)->text() == "GameA.exe",
+		      "linking a detected executable updates the selected preset row");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		editor->findChild<QPushButton *>("usePreset")->click();
+		check(table->currentRow() == 1 && table->currentColumn() == 2 &&
+			      !editor->findChild<QLabel *>("presetError")->text().isEmpty(),
+		      "duplicate game association focuses executable cell");
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		automaticGame->setChecked(false);
+		snapshot = {{{"GameB.exe", true}}, true};
+		scan();
+		scan();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "disabled auto mode does not change paths");
+	}
+	{
+		config_set_string(profile, "SimpleOutput", "FilePath",
+				  QDir::toNativeSeparators(temp.path()).toUtf8().constData());
+		recording = false;
+		replay = true;
+		GameSnapshot snapshot{{{"GameA.exe", true}}, true};
+		qint64 tick = 0;
+		FolderDock dock(
+			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
+		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		const int beforeStopRecord = stopRecordingCalls, beforeStopReplay = stopReplayCalls;
+		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
+		tick += 2000;
+		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		check(stopReplayCalls == beforeStopReplay + 1, "game switch can stop replay when auto-stop is enabled");
+		recording = true;
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		QMetaObject::invokeMethod(dock.findChild<QTimer *>("operationPoll"), "timeout");
+		check(stopRecordingCalls == beforeStopRecord &&
+			      get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
+		      "recording started during replay shutdown cancels game switch without cutting recording");
+		recording = false;
+		replay = false;
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
+		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(false);
+	}
+	{
+		check(!selectableGameApplication({"[System Process]", false}), "picker excludes system placeholders");
+		check(!selectableGameApplication({"svchost.exe", false}), "picker excludes Windows service hosts");
+		check(!selectableGameApplication({"Game.exe", false, {}, false}),
+		      "picker respects non-application metadata");
+		check(selectableGameApplication({"Game.exe", false}), "picker retains normal game executables");
+		GameSnapshot snapshot{{{"[System Process]", false}, {"svchost.exe", false}, {"Game.exe", false}}, true};
+		FolderDock dock(nullptr, {}, {}, true, [&snapshot] { return snapshot; });
+		auto *gameButton = dock.findChild<QPushButton *>("autoGamePreset");
+		check(gameButton && gameButton->isCheckable() && !gameButton->icon().isNull(),
+		      "game auto is a checkable button with a controller icon");
+		dock.resize(250, 320);
+		dock.show();
+		QApplication::processEvents();
+		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
+		check(!choose->text().isEmpty() && choose->accessibleName().contains("folder"),
+		      "narrow folder action retains its full accessible label");
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		editor->findChild<QPushButton *>("addPreset")->click();
+		editor->findChild<QPushButton *>("linkRunningGame")->click();
+		auto *picker = editor->findChild<QDialog *>("runningGamePicker");
+		auto *list = picker->findChild<QComboBox *>("runningGameList");
+		check(list->count() == 1 && list->itemText(0) == "Game.exe",
+		      "picker lists applications without system entries");
+		check(!list->itemIcon(0).isNull(), "picker supplies an application or fallback icon");
+		check(picker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->isEnabled(),
+		      "filtered single application is linkable");
+		picker->reject();
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);

@@ -27,7 +27,7 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 ## Use the dock
 
 - **Choose folder** selects the recording destination; **Open folder** opens it in your file manager.
-- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Browse**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders.
+- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Choose folder…**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders.
 - **Recents** lists the last ten successful destinations. **Clear recents** clears the list without deleting folders or recordings.
 - **Auto-stop / restart replay** stops recording and replay before a folder change. Only replay restarts; recording stays stopped. Canceling the folder picker resumes replay on the unchanged destination. Enable Replay Buffer in OBS Output Settings first. The toggle remembers its state.
 
@@ -36,6 +36,36 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 A checkmark means the folder reports read/write access; a cross means it is unavailable or restricted. A neutral indicator means the folder check is pending. Failures appear in a dismissible message. The indicator does not guarantee free disk space or a successful recording.
 
 The active preset's missing folder is recreated in the background when its original drive is available. Recovery can take longer after repeated failures. Folder changes belong to the active OBS profile; presets, recents and the toggle are shared. Existing recordings stay where they are. Simple, Advanced Standard and Custom FFmpeg **Output to File** are supported.
+
+## Auto-switch preset by game
+
+**One-time executable linking is required.** Preset names are only labels: a preset named “Evening clips” can be linked to `bf6.exe`. Automatic switching matches that executable, not the game or preset name. It does not guess a folder from similar names.
+
+On native Windows/Linux OBS:
+
+1. Start the game, open **+**, and add a preset with a name and full destination path (for example `D:\Game Capture\Battlefield 6`).
+2. Select its row and click **Link running game…**, or enter the game's executable filename in **Linked game (optional)**. The picker shows application icons where available and filters system processes. Choose the game, not its launcher. If it is missing, type its executable filename directly. Leave this field blank for manual presets.
+3. Save, then enable **Auto-switch preset by game** in the dock.
+
+If no games are linked, the dock shows setup instructions. Leave the game executable blank for presets you only want to select manually.
+
+Missing preset folders are created automatically. The mode remembers whether it is enabled. It waits for a stable match and **never stops an active recording**; changes wait until recording stops. Replay follows **Auto-stop / restart replay**: when that toggle is off, stop replay before the folder can change; when it is on, replay stops and restarts, discarding unsaved footage.
+
+Windows prefers a linked foreground game. If only one linked game is running, it can select that preset even while OBS is in front. With multiple linked games and no clear foreground match, the current folder stays unchanged. Native Linux uses running executable names; multiple matches wait for ambiguity to clear. Closing a game keeps the last destination. A manual folder change is respected until another game is selected or all linked games have exited.
+
+Detection polls locally about every two seconds. It saves only your chosen executable names, not a process inventory. It does not identify games from a database, launch games, or read game memory. Proton/Wine executable identification is best-effort. **Flatpak cannot inspect host games; automatic switching is unavailable there.** Manual presets remain supported.
+
+## About & updates
+
+The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
+
+The dock follows OBS’s native font and compact spacing while retaining custom switches. Minimum width is 260 logical pixels; minimum height is at least 300 and grows with the content/font size, keeping the controls useful. Long destinations shorten visually with full-path tooltips. A circled green check confirms directory access (not free space).
+
+Open **About & Updates** at the bottom of the dock for the installed version, release notes, repository, issue reporting and license. Automatic stable-release checks run at most once a day and can be disabled. They contact GitHub; no recording paths or game links are sent.
+
+**Update and restart OBS** downloads the matching package and verifies its SHA-256 digest before requesting a normal OBS shutdown. Recording, streaming, replay, virtual camera and folder changes must finish first; the updater does not stop them. Windows may ask for administrator approval to install. The external helper preserves the previous installation and reopens OBS when enabled. Canceling OBS shutdown cancels installation after a three-minute wait. Native Linux requires `python3` (3.12+) and uses the per-user installer. Flatpak updates stay in the software manager/Flatpak workflow.
+
+Development builds are not downgraded to an older published release. If a release has no matching package or GitHub digest, automatic installation is unavailable. Failed helper details remain in the update staging folder (`recording-folder-dock-updates` under OBS's local application data). Updates never publish a GitHub release.
 
 ## Need help?
 
@@ -49,7 +79,7 @@ ChatGPT was used in development. The maintainer recorded this in [the original d
 
 OpenAI Codex was used for the 2026-10-31 repository audit and to draft these disclosure and licensing documentation changes. This describes this audit only and does not establish earlier Codex use.
 
-Codex also assisted the v1.5.0 dock, icon, preset-editor and documentation update. This does not quantify earlier AI-assisted work.
+Codex also assisted the v1.5.0 interface update and v1.6.0 game-linked presets, update workflow and UI refinements. This does not quantify earlier AI-assisted work.
 
 ## Licensing and third-party material
 

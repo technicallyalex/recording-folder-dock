@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Capture the production widgets with isolated sample data, without changing OBS.
 #include "folder-dock.hpp"
+#include "about-updates.hpp"
+#include "dock-icons.hpp"
+#include <QJsonDocument>
+#include <QFile>
 #include <util/config-file.h>
 #include <QApplication>
 #include <QDialog>
@@ -14,7 +18,12 @@
 #include <QSettings>
 #include <QLabel>
 #include <QTableWidget>
+#include <QComboBox>
+#include <QAbstractItemView>
 #include <QTemporaryDir>
+#include <QToolTip>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <cstdio>
 
 namespace {
@@ -23,6 +32,8 @@ config_t *profile = nullptr;
 
 extern "C" {
 config_t *obs_frontend_get_profile_config(void) { return profile; }
+bool obs_frontend_streaming_active(void) { return false; }
+bool obs_frontend_virtualcam_active(void) { return false; }
 bool obs_frontend_recording_active(void) { return false; }
 bool obs_frontend_replay_buffer_active(void) { return false; }
 void obs_frontend_recording_stop(void) {}
@@ -40,6 +51,54 @@ int main(int argc, char **argv)
     return 1;
   }
   app.setStyle("Fusion");
+  if (qEnvironmentVariableIsSet("RFD_THEME_LOGO_PALETTES")) {
+    QFile input(qEnvironmentVariable("RFD_THEME_LOGO_PALETTES"));
+    if (!input.open(QIODevice::ReadOnly)) return 1;
+    const auto rows = QJsonDocument::fromJson(input.readAll()).array();
+    QPixmap board(880, 120 + rows.size() * 100);
+    board.fill(QColor("#f4f4f4"));
+    QPainter painter(&board);
+    painter.setFont(QFont("Segoe UI", 12));
+    painter.setPen(QColor("#222222"));
+    painter.drawText(24, 32, "OBS built-in theme palettes · original 28px logo · no outline");
+    painter.setFont(QFont("Segoe UI", 10));
+    painter.drawText(24, 58, "Colors from installed OBS 33 theme files. Palette comparison, not full OBS screenshots.");
+    painter.drawText(350, 92, "Original charcoal");
+    painter.drawText(610, 92, "Adaptive background");
+    int y = 110;
+    for (const auto &item : rows) {
+      const auto row = item.toObject();
+      auto color = [](QString value) {
+        if (value.startsWith("rgb(")) {
+          const auto values = value.mid(4, value.size() - 5).split(',');
+          return QColor(values[0].toInt(), values[1].toInt(), values[2].toInt());
+        }
+        return QColor(value);
+      };
+      const auto background = color(row["background"].toString());
+      painter.fillRect(QRect(12, y, 856, 92), background);
+      painter.setPen(color(row["text"].toString()));
+      painter.drawText(28, y + 36, row["name"].toString());
+      painter.drawText(28, y + 62, background.name());
+      auto palette = app.palette();
+      palette.setColor(QPalette::Window, Qt::white);
+      app.setPalette(palette);
+      painter.drawPixmap(400, y + 32, DockIcons::icon(DockIcons::Logo).pixmap(28, 28));
+      palette.setColor(QPalette::Window, background);
+      app.setPalette(palette);
+      if (background.lightness() < 128) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#e2e4e9"));
+        painter.drawRoundedRect(QRectF(656, y + 28, 36, 36), 4, 4);
+      }
+      painter.drawPixmap(660, y + 32, DockIcons::icon(DockIcons::Logo).pixmap(28, 28));
+      y += 100;
+    }
+    painter.end();
+    QDir().mkpath(QString::fromLocal8Bit(argv[1]));
+    return board.save(QDir(QString::fromLocal8Bit(argv[1])).filePath("obs-theme-logo-comparison.png")) ? 0 : 1;
+  }
+
   app.setFont(QFont("Segoe UI", 10));
   QPalette palette;
   palette.setColor(QPalette::Window, QColor("#1d1f26"));
@@ -90,6 +149,8 @@ int main(int argc, char **argv)
     for (int i = 0; i < names.size(); ++i) {
       settings.setArrayIndex(i);
       settings.setValue("name", names[i]);
+      if (i == 0)
+	      settings.setValue("game", "ExampleGame.exe");
       settings.setValue("path", i == 0 ? current : QDir(sampleRoot).filePath(names[i]));
     }
     settings.endArray();
@@ -97,53 +158,112 @@ int main(int argc, char **argv)
   }
   bool ok = true;
   {
-    FolderDock dock(nullptr, settingsFile, {}, true);
-    dock.resize(520, 255);
-    dock.show();
-    QApplication::processEvents();
-    dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
-    auto capture = [&output, &ok](QWidget *widget, const QString &name) {
-      QApplication::processEvents();
-      ok = widget->grab().save(output.filePath(name + ".png")) && ok;
-    };
-    capture(&dock, "dock");
-    dock.resize(300, 280);
-    capture(&dock, "dock-compact");
-    std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(), dock.minimumSizeHint().width());
-    dock.resize(520, 255);
-    auto *notice = dock.findChild<QWidget *>("dockNotice");
-    dock.findChild<QLabel *>("dockNoticeText")
-	    ->setText("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
-    notice->show();
-    dock.resize(520, 350);
-    capture(&dock, "dock-error");
-    notice->hide();
-    dock.resize(520, 255);
-    auto *recent = dock.findChild<QPushButton *>("recents")->menu();
-    QMetaObject::invokeMethod(recent, "aboutToShow");
-    recent->ensurePolished();
-    recent->resize(recent->sizeHint());
-    capture(recent, "recents");
-    auto *presets = dock.findChild<QPushButton *>("presets")->menu();
-    QMetaObject::invokeMethod(presets, "aboutToShow");
-    presets->ensurePolished();
-    presets->resize(presets->sizeHint());
-    capture(presets, "preset-menu");
-    dock.findChild<QPushButton *>("editPresets")->click();
-    auto *editor = dock.findChild<QDialog *>("presetEditor");
-    if (!editor) return 1;
-    editor->resize(700, 390);
-    capture(editor, "presets");
-    auto *table = editor->findChild<QTableWidget *>("presetTable");
-    table->item(2, 1)->setText("Tutorials");
-    editor->findChild<QPushButton *>("usePreset")->click();
-    capture(editor, "preset-validation");
-    editor->reject();
-    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
-    dock.refresh();
-    dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators("E:/Game Capture/Offline drive"));
-    capture(&dock, "unavailable");
+	  FolderDock dock(nullptr, settingsFile, {}, true, [] {
+		  return GameSnapshot{{{"[System Process]", false},
+				       {"svchost.exe", false},
+				       {"ExampleGame.exe", false},
+				       {"AnotherGame.exe", false}},
+				      true};
+	  });
+	  dock.resize(360, 620);
+	  dock.show();
+	  QApplication::processEvents();
+	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
+	  auto capture = [&output, &ok](QWidget *widget, const QString &name) {
+		  QApplication::processEvents();
+		  ok = widget->grab().save(output.filePath(name + ".png")) && ok;
+	  };
+	  capture(&dock, "dock");
+	  dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
+	  auto *about = static_cast<AboutUpdates *>(dock.findChild<QDialog *>("aboutUpdates"));
+	  capture(about, "about");
+	  auto *appearanceChoice = about->findChild<QComboBox *>("appearanceChoice");
+	  appearanceChoice->setCurrentIndex(2);
+	  appearanceChoice->showPopup();
+	  capture(appearanceChoice->view(), "appearance-light-options");
+	  appearanceChoice->hidePopup();
+	  capture(about, "about-light");
+	  appearanceChoice->setCurrentIndex(1);
+	  appearanceChoice->showPopup();
+	  capture(appearanceChoice->view(), "appearance-dark-options");
+	  appearanceChoice->hidePopup();
+	  appearanceChoice->setCurrentIndex(0);
+	  QJsonObject asset{{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
+		{"browser_download_url", "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
+		{"digest", "sha256:" + QString(64, 'a')}};
+	  about->preview({{"tag_name", "v9.0.0"}, {"assets", QJsonArray{asset}},
+		{"body", "Design fixture: example update\n\n• Improved game detection\n• Preset editor fixes"}});
+	  capture(about, "update-available");
+	  about->preview({{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
+	  about->hide();
+	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
+	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
+	  capture(&dock, "dock-compact");
+	  dock.resize(240, 180);
+	  capture(&dock, "dock-short");
+	  auto *dockScroll = dock.findChild<QScrollArea *>("dockScrollArea");
+	  dockScroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
+	  capture(&dock, "dock-short-footer");
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
+	  dockScroll->verticalScrollBar()->setValue(0);
+	  for (const auto &name : {"autoGamePreset", "automaticFolderChange"}) {
+		  auto *button = dock.findChild<QPushButton *>(name);
+		  QToolTip::showText(button->mapToGlobal(QPoint(0, 0)), button->toolTip(), button);
+		  for (auto *window : QApplication::topLevelWidgets())
+			  if (window->windowType() == Qt::ToolTip)
+				  ok = window->grab().save(output.filePath(QString::fromLatin1(name) + "-tooltip.png")) && ok;
+	  }
+	  QToolTip::hideText();
+	  std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(),
+		      dock.minimumSizeHint().width());
+	  dock.resize(360, 620);
+	  auto *notice = dock.findChild<QWidget *>("dockNotice");
+	  dock.findChild<QLabel *>("dockNoticeText")
+		  ->setText("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
+	  notice->show();
+	  dock.resize(520, 650);
+	  capture(&dock, "dock-error");
+	  notice->hide();
+	  dock.resize(360, 620);
+	  auto *recent = dock.findChild<QPushButton *>("recents")->menu();
+	  QMetaObject::invokeMethod(recent, "aboutToShow");
+	  recent->ensurePolished();
+	  recent->resize(recent->sizeHint());
+	  capture(recent, "recents");
+	  auto *presets = dock.findChild<QPushButton *>("presets")->menu();
+	  QMetaObject::invokeMethod(presets, "aboutToShow");
+	  presets->ensurePolished();
+	  presets->resize(presets->sizeHint());
+	  capture(presets, "preset-menu");
+	  dock.findChild<QPushButton *>("editPresets")->click();
+	  auto *editor = dock.findChild<QDialog *>("presetEditor");
+	  if (!editor)
+		  return 1;
+	  editor->resize(700, 390);
+	  capture(editor, "presets");
+	  editor->findChild<QPushButton *>("linkRunningGame")->click();
+	  auto *gamePicker = editor->findChild<QDialog *>("runningGamePicker");
+	  if (!gamePicker)
+		  return 1;
+	  capture(gamePicker, "game-picker");
+	  auto *applicationList = gamePicker->findChild<QComboBox *>("runningGameList");
+	  applicationList->showPopup();
+	  capture(applicationList->view(), "game-applications");
+	  applicationList->hidePopup();
+	  gamePicker->reject();
+	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	  auto *table = editor->findChild<QTableWidget *>("presetTable");
+	  table->item(2, 1)->setText("Tutorials");
+	  editor->findChild<QPushButton *>("usePreset")->click();
+	  capture(editor, "preset-validation");
+	  editor->reject();
+	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	  config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
+	  dock.refresh();
+	  dock.findChild<QLineEdit *>("recordingFolderPath")
+		  ->setText(QDir::toNativeSeparators("E:/Game Capture/Offline drive"));
+	  capture(&dock, "unavailable");
   }
   config_close(profile);
   return ok ? 0 : 1;

@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
+#include "about-updates.hpp"
+#include "plugin-ui.hpp"
 #include <QAccessible>
+#include <QResizeEvent>
+#include <QStyleOptionButton>
 
 #include <util/config-file.h>
 #include <QApplication>
+#include <QFrame>
+#include <QScrollArea>
 #include <QMenu>
 #include <QDesktopServices>
 #include <QDir>
@@ -23,6 +29,50 @@
 #include <QVBoxLayout>
 
 namespace {
+// Keep full labels when space allows and explicit short labels in narrow OBS docks.
+class FolderActionButton final : public PluginUi::StableButton {
+public:
+	FolderActionButton(const QString &full, const QString &compact, QWidget *parent)
+		: PluginUi::StableButton(full, parent),
+		  full_(full),
+		  compact_(compact)
+	{
+		setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+		setAccessibleName(full);
+		setToolTip(full);
+	}
+	void setLabels(const QString &full, const QString &compact) {
+		full_ = full; compact_ = compact; setText(full); updateGeometry();
+	}
+	QSize sizeHint() const override
+	{
+		auto result = PluginUi::StableButton::sizeHint();
+		result.setWidth(fontMetrics().size(Qt::TextShowMnemonic, full_).width() + (icon().isNull() ? 0 : iconSize().width() + 6) + 28);
+		return result;
+	}
+	QSize minimumSizeHint() const override
+	{
+		auto result = QPushButton::minimumSizeHint();
+		result.setWidth(fontMetrics().horizontalAdvance(compact_) + (icon().isNull() ? 0 : iconSize().width()) + 28);
+		return result;
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QPushButton::resizeEvent(event);
+		QStyleOptionButton option;
+		initStyleOption(&option);
+		const auto content = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
+		const int room = content.width() - (icon().isNull() ? 0 : iconSize().width() + 14);
+		const auto label = fontMetrics().horizontalAdvance(full_) <= room ? full_ : compact_;
+		if (text() != label)
+			setText(label);
+	}
+
+private:
+	QString full_, compact_;
+};
 struct Destination {
 	const char *section;
 	const char *key;
@@ -45,17 +95,39 @@ Destination destination(config_t *config)
 }
 } // namespace
 
-FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::function<qint64()> clock, bool synchronousChecks)
-	: QWidget(parent), clock_(std::move(clock)), synchronousChecks_(synchronousChecks)
+FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::function<qint64()> clock,
+		       bool synchronousChecks, std::function<GameSnapshot()> gameProbe)
+	: QWidget(parent),
+	  gameProbe_(std::move(gameProbe)),
+	  clock_(std::move(clock)),
+	  synchronousChecks_(synchronousChecks)
 {
 	if (!settingsFile.isEmpty())
 		settings_ = std::make_unique<QSettings>(settingsFile, QSettings::IniFormat);
+	PluginUi::apply(this, settings_ ? settings_->value("appearance", 0).toInt() : 0);
+	new PluginUi::ThemeWatcher(this);
 	lifetime_.start();
 	healthPool_.setMaxThreadCount(1);
-	setMinimumWidth(250);
+	gamePool_.setMaxThreadCount(1);
+	setMinimumWidth(260);
+	setMinimumHeight(300);
 	folderWatcher_ = new QFileSystemWatcher(this);
 	connect(folderWatcher_, &QFileSystemWatcher::directoryChanged, this, [this] { nextHealthCheck_ = 0; refresh(); });
-	auto *layout = new QVBoxLayout(this);
+	auto *outer = new QVBoxLayout(this);
+	outer->setContentsMargins(0, 0, 0, 0);
+	auto *scroll = new QScrollArea(this);
+	scroll->setObjectName("dockScrollArea");
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	auto *content = new PluginUi::ScrollContent;
+	content->setObjectName("dockContent");
+	scroll->setWidget(content);
+	outer->addWidget(scroll);
+	auto *layout = new QVBoxLayout(content);
+	layout->setContentsMargins(6, 6, 6, 6);
+	layout->setSpacing(4);
 	path_ = new QLineEdit(this);
 	path_->setObjectName("recordingFolderPath");
 	path_->setReadOnly(true);
@@ -69,45 +141,96 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	pathRow->addWidget(folderAccess_);
 	layout->addLayout(pathRow);
 	auto *buttons = new QHBoxLayout;
-	choose_ = new QPushButton(tr("Choose folder..."), this);
+	choose_ = new FolderActionButton(tr("Choose folder…"), tr("Choose…"), this);
 	choose_->setObjectName("chooseFolder");
-	choose_->setIcon(DockIcons::icon(DockIcons::Choose));
-	open_ = new QPushButton(tr("Open folder"), this);
-	open_->setIcon(DockIcons::icon(DockIcons::Open));
+	DockIcons::set(choose_, DockIcons::Choose);
+
+	open_ = new FolderActionButton(tr("Open folder"), tr("Open"), this);
+	DockIcons::set(open_, DockIcons::Open);
+
 	buttons->addWidget(choose_);
 	buttons->addWidget(open_);
 	layout->addLayout(buttons);
-	presets_ = new QPushButton(tr("Presets"), this);
+	new PluginUi::ResponsiveActions(content, buttons, choose_, open_);
+	new PluginUi::DockMinimum(this, content);
+	presets_ = new PluginUi::MenuField(tr("Presets"), this, Qt::ElideRight);
 	presets_->setObjectName("presets");
-	presets_->setIcon(DockIcons::icon(DockIcons::Bookmark));
+	DockIcons::set(presets_, DockIcons::Bookmark);
+	presets_->setAccessibleName(tr("Presets"));
+	presets_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	presetMenu_ = new QMenu(presets_);
 	presets_->setMenu(presetMenu_);
-	editPresets_ = new QPushButton(this);
+	editPresets_ = new PluginUi::StableButton({}, this);
 	editPresets_->setObjectName("editPresets");
-	editPresets_->setIcon(DockIcons::icon(DockIcons::Plus));
+	DockIcons::set(editPresets_, DockIcons::Plus);
 	editPresets_->setAccessibleName(tr("Configure presets"));
 	editPresets_->setToolTip(tr("Add or edit preset folders"));
 	// Let the active OBS theme include its padding in the button's size hint.
 	editPresets_->setMinimumWidth(40);
 	editPresets_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-	recents_ = new QPushButton(tr("Recents"), this);
+	recents_ = new PluginUi::MenuField(tr("Recents"), this, Qt::ElideRight);
 	recents_->setObjectName("recents");
-	recents_->setIcon(DockIcons::icon(DockIcons::History));
+	DockIcons::set(recents_, DockIcons::History);
+	recents_->setAccessibleName(tr("Recent folders"));
+	recents_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	recentMenu_ = new QMenu(recents_);
 	recents_->setMenu(recentMenu_);
 	auto *locationsRow = new QHBoxLayout;
 	locationsRow->addWidget(presets_, 1);
 	locationsRow->addWidget(editPresets_);
+	layout->addSpacing(2);
 	layout->addLayout(locationsRow);
+	layout->addSpacing(2);
 	layout->addWidget(recents_);
+	layout->addSpacing(4);
+	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
+	gameAuto_->setObjectName("autoGamePreset");
+	gameAuto_->setCheckable(true);
+	DockIcons::set(gameAuto_, DockIcons::Gamepad);
+	gameAuto_->setAccessibleName(tr("Auto-switch preset by game"));
+	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops."));
+	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
+	gameAuto_->setToolTip(
+		gameAuto_->isEnabled()
+			? QStringLiteral("<qt>%1<br><br>%2</qt>")
+				  .arg(tr("Link a game to a preset in Presets (+). When that game runs, its folder becomes the recording destination. Folder changes wait until recording stops.").toHtmlEscaped(),
+				       tr("With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops.").toHtmlEscaped())
+			: QStringLiteral("<qt>%1</qt>").arg(tr("Game detection is unavailable in this sandbox. Use native Windows or Linux OBS; manual presets still work.").toHtmlEscaped()));
+	layout->addWidget(gameAuto_);
+	gameSetup_ = new QLabel(tr("No games linked. Open Presets (+), select a preset, then choose ‘Link running game…’."), this);
+	gameSetup_->setObjectName("gameSetupHelp");
+	gameSetup_->setWordWrap(true);
+	gameSetup_->setTextFormat(Qt::PlainText);
+	gameSetup_->hide();
+	layout->addWidget(gameSetup_);
+	gameTimer_ = new QTimer(this);
+	gameTimer_->setInterval(2000);
+	gameTimer_->setObjectName("gamePoll");
+	connect(gameTimer_, &QTimer::timeout, this, &FolderDock::scanGames);
+	connect(gameAuto_, &QPushButton::toggled, this, [this](bool enabled) {
+		++gameScanGeneration_;
+		gameApplied_.clear();
+		gameCandidate_.clear();
+		gameRetryAt_ = 0;
+		saveLocations();
+		if (enabled && gameAuto_->isEnabled()) {
+			gameTimer_->start();
+			scanGames();
+		} else
+			gameTimer_->stop();
+		refresh();
+	});
 	connect(editPresets_, &QPushButton::clicked, this, &FolderDock::editPresets);
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
 	connect(presetMenu_, &QMenu::aboutToShow, this, &FolderDock::updatePresetMenu);
-	automatic_ = new QPushButton(tr("Auto-stop / restart replay"), this);
+	automatic_ = new PluginUi::SwitchButton(tr("Auto-stop / restart replay"), this);
+	DockIcons::set(automatic_, DockIcons::History);
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
 	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
-	automatic_->setToolTip(tr("Choose folder stops recording and replay. Selecting a folder or canceling restarts replay. Recording stays stopped. Unsaved replay footage is discarded."));
+	automatic_->setToolTip(QStringLiteral("<qt>%1<br><br>%2</qt>")
+				       .arg(tr("Folder changes stop recording and replay. Only replay restarts, including after canceling the folder picker.").toHtmlEscaped(),
+					    tr("Unsaved replay footage is discarded. Save it before changing folders.").toHtmlEscaped()));
 	layout->addWidget(automatic_);
 	noticePanel_ = new QWidget(this);
 	noticePanel_->setObjectName("dockNotice");
@@ -138,7 +261,13 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 			operation_ = Operation::Idle;
 			automaticChange_ = false;
 			blog(LOG_WARNING, "[recording-folder-dock] Output stop timed out");
-			notice_ = tr("OBS has not finished stopping. No folder was changed; try again once outputs stop.");
+			if (gameChange_) {
+				gameApplied_.clear();
+				gameChange_ = false;
+				gameRetryAt_ = now() + 10000;
+			}
+			notice_ = tr(
+				"OBS has not finished stopping. No folder was changed; try again once outputs stop.");
 		} else {
 			continueFolderChange();
 		}
@@ -146,8 +275,43 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 		if (operation_ != Operation::Stopping && operation_ != Operation::Restarting) changePoll_->stop();
 		refresh();
 	});
+	auto *about = new AboutUpdates(this, settingsFile, [this] {
+		return operation_ != Operation::Idle || picker_ || editor_ || recordingBusy_ || replayBusy_ ||
+			obs_frontend_recording_active() || obs_frontend_replay_buffer_active() ||
+			obs_frontend_streaming_active() || obs_frontend_virtualcam_active();
+	});
+	auto *aboutButton = new FolderActionButton(tr("About && Updates"), tr("About"), this);
+	aboutButton->setObjectName("aboutUpdatesButton");
+	aboutButton->setAccessibleName(tr("About & Updates"));
+	aboutButton->setFlat(true);
+
+	about->updateAvailable = [aboutButton](bool available) {
+		aboutButton->setLabels(available ? tr("Update available") : tr("About && Updates"), available ? tr("Update") : tr("About"));
+	};
+	auto *footerLine = new QFrame(this);
+	footerLine->setFrameShape(QFrame::HLine);
+	footerLine->setFrameShadow(QFrame::Plain);
+	layout->addWidget(footerLine);
+	auto *footer = new QHBoxLayout;
+	footer->setContentsMargins(2, 4, 2, 0);
+	auto *brand = new PluginUi::StableButton({}, this);
+	brand->setObjectName("brandButton");
+	DockIcons::set(brand, DockIcons::LogoBadge);
+	brand->setIconSize(QSize(24, 24));
+	brand->setAccessibleName(tr("About Recording Folder Dock"));
+	brand->setToolTip(tr("About & Updates"));
+	brand->setFixedSize(28, 28);
+
+	footer->addWidget(brand);
+	footer->addStretch();
+	footer->addWidget(aboutButton);
+	layout->addLayout(footer);
 	layout->addStretch();
+	connect(brand, &QPushButton::clicked, aboutButton, &QPushButton::click);
+	connect(aboutButton, &QPushButton::clicked, about, [about] { about->show(); about->raise(); about->activateWindow(); });
 	loadLocations();
+	if (gameAuto_->isChecked() && gameAuto_->isEnabled())
+		gameTimer_->start();
 	connect(choose_, &QPushButton::clicked, this, [this] { chooseFolder(); });
 	connect(open_, &QPushButton::clicked, this, [this] {
 		if (!QDesktopServices::openUrl(QUrl::fromLocalFile(path_->text())))
@@ -167,6 +331,7 @@ FolderDock::~FolderDock()
 {
 	shuttingDown_ = true;
 	if (healthCancel_) healthCancel_->store(true);
+	gamePool_.waitForDone();
 	healthPool_.waitForDone(); // Drain plugin code before OBS unloads the module.
 	obs_frontend_remove_event_callback(onEvent, this);
 	// Close dialogs while our state still exists; their destruction callbacks refresh the dock.
@@ -220,12 +385,28 @@ void FolderDock::refresh()
 	recents_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	presets_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	automatic_->setEnabled(!picker_ && operation_ == Operation::Idle);
+	gameAuto_->setEnabled((gameDetectionSupported() || bool(gameProbe_)) && !picker_ && !editor_ &&
+			      operation_ == Operation::Idle);
+	bool hasGameLink = false;
+	for (const auto &game : games_)
+		if (!game.trimmed().isEmpty()) {
+			hasGameLink = true;
+			break;
+		}
+	gameSetup_->setVisible(gameAuto_->isChecked() && !hasGameLink);
+	QString presetCaption = tr("Presets");
+	for (const auto &preset : locations_)
+		if (normalizedFolder(preset.second) == normalizedFolder(folder)) { presetCaption = tr("Preset: %1").arg(preset.first); break; }
+	presets_->setText(QString(presetCaption).replace("&", "&&"));
+	presets_->setToolTip(presetCaption);
+	recents_->setText(tr("Recents"));
+	recents_->setToolTip(tr("Recently used recording folders"));
 	const bool checking = normalizedFolder(health_.path) != normalizedFolder(folder);
 	const bool accessible = !checking && health_.accessible;
 	folderAccess_->setProperty("available", accessible);
 	folderAccess_->setProperty("checking", checking);
-	const auto glyph = checking ? DockIcons::Pending : (accessible ? DockIcons::Check : DockIcons::Cross);
-	folderAccess_->setPixmap(DockIcons::icon(glyph).pixmap(QSize(20, 20), devicePixelRatioF()));
+	const auto glyph = checking ? DockIcons::Pending : (accessible ? DockIcons::Confirmed : DockIcons::Cross);
+	folderAccess_->setPixmap(DockIcons::icon(glyph, palette()).pixmap(QSize(20, 20), devicePixelRatioF()));
 	const QString accessDescription = checking ? tr("Checking folder…")
 						   : (accessible ? tr("Folder available (read/write access reported).")
 								 : tr("Folder unavailable or access is restricted."));
@@ -377,7 +558,7 @@ bool FolderDock::applyFolder(const QString &folder, QString &error)
 	return true;
 }
 
-void FolderDock::chooseFolder(const QString &folder, bool createMissing)
+void FolderDock::chooseFolder(const QString &folder, bool createMissing, bool gameSelection)
 {
 	if (!unavailableReason(automatic_->isChecked()).isEmpty() || picker_ || operation_ != Operation::Idle)
 		return;
@@ -405,6 +586,7 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing)
 		refresh();
 		return;
 	}
+	gameChange_ = gameSelection;
 	pendingFolder_ = folder;
 	automaticChange_ = automatic_->isChecked();
 	if (!automaticChange_) {
@@ -425,8 +607,17 @@ void FolderDock::continueFolderChange()
 {
 	if (operation_ != Operation::Stopping)
 		return;
+	if (gameChange_ && (recordingBusy_ || obs_frontend_recording_active())) {
+		operation_ = Operation::Idle;
+		automaticChange_ = false;
+		gameChange_ = false;
+		pendingFolder_.clear();
+		gameApplied_.clear();
+		refresh();
+		return;
+	}
 	// A second stop request during finalization can force-stop/truncate a recording.
-	if (!stopRecordingRequested_ && !recordingStopping_ && obs_frontend_recording_active()) {
+	if (!gameChange_ && !stopRecordingRequested_ && !recordingStopping_ && obs_frontend_recording_active()) {
 		stopRecordingRequested_ = true;
 		obs_frontend_recording_stop();
 	}
@@ -439,6 +630,11 @@ void FolderDock::continueFolderChange()
 		return;
 	operation_ = Operation::Idle;
 	if (!unavailableReason().isEmpty()) {
+		if (gameChange_) {
+			gameApplied_.clear();
+			gameChange_ = false;
+			gameRetryAt_ = now() + 10000;
+		}
 		automaticChange_ = false;
 		refresh();
 		return;
@@ -462,10 +658,15 @@ void FolderDock::finishSelection(const QString &folder)
 	QString error;
 	if (!applyFolder(folder, error)) {
 		notice_ = error;
+		if (gameChange_) {
+			gameApplied_.clear();
+			gameRetryAt_ = now() + 10000;
+		}
 	} else if (automaticChange_) {
 		beginReplayRestart();
 	}
 	automaticChange_ = false;
+	gameChange_ = false;
 	refresh();
 }
 
@@ -579,6 +780,12 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 {
 	auto *dock = static_cast<FolderDock *>(data);
 	switch (event) {
+	case OBS_FRONTEND_EVENT_THEME_CHANGED:
+		if (PluginUi::appearance(dock) == 0) {
+			PluginUi::apply(dock, 0);
+			for (auto *dialog : dock->findChildren<QDialog *>()) PluginUi::apply(dialog, 0);
+		}
+		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTING:
 	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
 		dock->recordingStopping_ = false;
@@ -614,9 +821,12 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		if (dock->healthCancel_) dock->healthCancel_->store(true);
 		dock->operation_ = Operation::Idle;
 		dock->automaticChange_ = false;
+		dock->gameChange_ = false;
 		dock->notice_.clear();
 		dock->profileChanging_ = true;
 		++dock->profileRevision_;
+		dock->gameApplied_.clear();
+		dock->gameCandidate_.clear();
 		if (dock->picker_)
 			dock->picker_->reject();
 		break;
@@ -624,6 +834,8 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		dock->nextHealthCheck_ = 0;
 		dock->profileChanging_ = false;
 		++dock->profileRevision_;
+		dock->gameApplied_.clear();
+		dock->gameCandidate_.clear();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		dock->operation_ = Operation::Idle;
@@ -638,4 +850,77 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 	dock->refresh();
 	if (dock->operation_ == Operation::Stopping)
 		QTimer::singleShot(0, dock, &FolderDock::continueFolderChange);
+}
+
+void FolderDock::scanGames()
+{
+	if (shuttingDown_ || profileChanging_ || !gameAuto_->isChecked() || !gameAuto_->isEnabled() || gameScanPending_)
+		return;
+	bool linked = false;
+	for (const auto &game : games_)
+		if (!game.trimmed().isEmpty()) {
+			linked = true;
+			break;
+		}
+	if (!linked)
+		return;
+	if (gameProbe_) {
+		applyGameSnapshot(gameProbe_());
+		return;
+	}
+	gameScanPending_ = true;
+	const auto revision = profileRevision_;
+	const auto generation = gameScanGeneration_;
+	gamePool_.start([this, revision, generation] {
+		const auto snapshot = runningGames();
+		QMetaObject::invokeMethod(
+			this,
+			[this, revision, generation, snapshot] {
+				gameScanPending_ = false;
+				if (!shuttingDown_ && revision == profileRevision_ &&
+				    generation == gameScanGeneration_ && gameAuto_->isChecked())
+					applyGameSnapshot(snapshot);
+			},
+			Qt::QueuedConnection);
+	});
+}
+
+void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
+{
+	if (!snapshot.supported)
+		return;
+	const auto match = matchGamePreset(snapshot, locations_, games_);
+	if (match.preset < 0) {
+		gameCandidate_.clear();
+		if (!match.anyRunning)
+			gameApplied_.clear();
+		return;
+	}
+	const auto preset = locations_[match.preset];
+	const QString key = preset.first + QChar(0x1f) + normalizedFolder(preset.second);
+	if (key != gameCandidate_) {
+		gameCandidate_ = key;
+		gameCandidateSince_ = now();
+		return;
+	}
+	// Require two stable observations, never cut a recording, and respect manual override
+	// until another linked game becomes active or all linked games have exited.
+	if (now() - gameCandidateSince_ < 1500 || now() < gameRetryAt_ || key == gameApplied_ || recordingBusy_ ||
+	    obs_frontend_recording_active() || operation_ != Operation::Idle || picker_ || editor_ ||
+	    !unavailableReason(automatic_->isChecked()).isEmpty())
+		return;
+	auto *config = obs_frontend_get_profile_config();
+	if (!config)
+		return;
+	const auto target = destination(config);
+	gameApplied_ = key;
+	if (normalizedFolder(value(config, target.section, target.key)) == normalizedFolder(preset.second))
+		return;
+	chooseFolder(preset.second, true, true);
+	// Preflight failures happen before the asynchronous stop/apply workflow.
+	if (operation_ == Operation::Idle &&
+	    normalizedFolder(value(config, target.section, target.key)) != normalizedFolder(preset.second)) {
+		gameApplied_.clear();
+		gameRetryAt_ = now() + 10000;
+	}
 }
