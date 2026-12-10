@@ -183,7 +183,6 @@ void FolderDock::editPresets()
 	layout->setContentsMargins(16, 16, 16, 16);
 	layout->setSpacing(12);
 	auto *management = new QHBoxLayout;
-	layout->addLayout(management);
 	auto *table = new PresetTable(static_cast<int>(locations_.size()), 4, dialog);
 	table->setObjectName("presetTable");
 	table->setAccessibleName(tr("Recording folder presets"));
@@ -215,7 +214,7 @@ void FolderDock::editPresets()
 	auto *gridArea = new QWidget(dialog);
 	auto *gridLayout = new QVBoxLayout(gridArea);
 	gridLayout->setContentsMargins(0, 0, 0, 0);
-	gridLayout->setSpacing(0);
+	gridLayout->setSpacing(10);
 	gridLayout->addWidget(table, 1);
 	gridLayout->setAlignment(Qt::AlignTop);
 	layout->addWidget(gridArea, 1);
@@ -238,7 +237,6 @@ void FolderDock::editPresets()
 	DockIcons::set(remove, DockIcons::Trash);
 	remove->setToolTip(tr("Remove this preset from the list. Its folder and recordings are kept."));
 	management->addWidget(add);
-	management->addStretch();
 	management->addWidget(remove);
 	auto *browse = new PluginUi::StableButton(tr("Choose folder…"), dialog);
 	browse->setObjectName("browsePreset");
@@ -257,7 +255,22 @@ void FolderDock::editPresets()
 	filenames->setToolTip(tr("Configure filename prefixes. Save preset edits first to include them in the preview."));
 	tools->addWidget(filenames);
 	connect(filenames, &QPushButton::clicked, this, &FolderDock::editFilenames);
-	layout->addLayout(tools);
+	auto *toolbar = new PluginUi::ScrollContent;
+	toolbar->setObjectName("presetGridToolbar");
+	toolbar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	auto *toolbarLayout = new QHBoxLayout(toolbar);
+	toolbarLayout->setContentsMargins(0, 0, 0, 0);
+	toolbarLayout->setSpacing(12);
+	auto *managementGroup = new QWidget(toolbar);
+	management->setContentsMargins(0, 0, 0, 0);
+	managementGroup->setLayout(management);
+	auto *toolsGroup = new QWidget(toolbar);
+	tools->setContentsMargins(0, 0, 0, 0);
+	toolsGroup->setLayout(tools);
+	toolbarLayout->addWidget(managementGroup);
+	toolbarLayout->addWidget(toolsGroup, 1);
+	gridLayout->addWidget(toolbar);
+	new PluginUi::ResponsiveActions(toolbar, toolbarLayout, managementGroup, toolsGroup);
 	connect(linkGame, &QPushButton::clicked, dialog, [this, dialog, table] {
 		const int row = table->currentRow();
 		if (row < 0)

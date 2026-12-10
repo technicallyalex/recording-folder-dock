@@ -246,6 +246,8 @@ int main(int argc, char **argv)
 	  capture(editor, "presets");
 	  editor->resize(960, 650);
 	  capture(editor, "presets-tall");
+	  editor->resize(720, 420);
+	  capture(editor, "presets-narrow");
 	  editor->resize(960, 420);
 
 	  auto *presetCells = editor->findChild<QTableWidget *>("presetTable");
