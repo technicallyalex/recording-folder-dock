@@ -1,0 +1,4 @@
+<RCC><qresource prefix="/updates">
+<file alias="update-windows.ps1">../scripts/update-windows.ps1</file>
+<file alias="update-linux.py">../scripts/update-linux.py</file>
+</qresource></RCC>

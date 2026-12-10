@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "update-release.hpp"
+#include "about-updates.hpp"
 #include <util/config-file.h>
 #include <QApplication>
 #include <QSettings>
@@ -52,6 +54,8 @@ void event(obs_frontend_event type)
 
 extern "C" {
 config_t *obs_frontend_get_profile_config(void) { return profile; }
+bool obs_frontend_streaming_active(void) { return false; }
+bool obs_frontend_virtualcam_active(void) { return false; }
 bool obs_frontend_recording_active(void) { return recording; }
 bool obs_frontend_replay_buffer_active(void) { return replay; }
 void obs_frontend_recording_stop(void) { ++stopRecordingCalls; }
@@ -75,6 +79,41 @@ int main(int argc, char **argv)
 	// Headless tests need Qt widgets; production uses the native platform picker.
 	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
+	{
+		QJsonObject asset{{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
+			{"browser_download_url", "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
+			{"digest", "sha256:" + QString(64, 'a')}};
+		const auto now = QDateTime::currentDateTimeUtc();
+		check(updateCheckDue({}, now), "first automatic update check is due without a saved timestamp");
+		check(!updateCheckDue(now.addSecs(-60), now), "recent checks are throttled");
+		check(updateCheckDue(now.addSecs(-86400), now), "daily automatic check becomes due");
+		check(updateCheckDue(now.addSecs(3600), now), "clock changes cannot suppress checks indefinitely");
+		QJsonObject release{{"tag_name", "v9.0.0"}, {"assets", QJsonArray{asset}}, {"body", "Release notes"}};
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").newer, "newer stable release detected");
+		check(!parseUpdateRelease(release, "10.0.0", "windows-x64.zip").newer, "development builds are never downgraded");
+		check(!parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(), "verified matching package accepted");
+		check(parseUpdateRelease(release, "1.6.0", "linux-x86_64.tar.gz").url.isEmpty(), "wrong platform package rejected");
+		asset.remove("digest"); release["assets"] = QJsonArray{asset};
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(), "missing digest disables installation");
+		asset["digest"] = "sha256:" + QString(64, 'a');
+		asset["browser_download_url"] = "https://example.com/package.zip"; release["assets"] = QJsonArray{asset};
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(), "external download host rejected");
+#ifdef Q_OS_WIN
+		asset["browser_download_url"] = "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip";
+		release["assets"] = QJsonArray{asset};
+		AboutUpdates about(nullptr, {}, [] { return true; });
+		about.preview(release);
+		check(about.findChild<QPushButton *>("installUpdate")->isEnabled(), "verified release offers installation");
+		about.findChild<QPushButton *>("installUpdate")->click();
+		check(about.findChild<QLabel *>("updateStatus")->text().contains("available"), "busy OBS never starts an update download");
+#endif
+
+		release["prerelease"] = true;
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").version.isEmpty(), "prerelease excluded");
+		release["prerelease"] = false; release["tag_name"] = "v1.6.0-rc1";
+		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").version.isEmpty(), "malformed stable version rejected");
+	}
+
 	QTemporaryDir temp;
 	check(temp.isValid(), "temporary directory");
 	const QString ini = temp.filePath("profile.ini");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Capture the production widgets with isolated sample data, without changing OBS.
 #include "folder-dock.hpp"
+#include "about-updates.hpp"
 #include <util/config-file.h>
 #include <QApplication>
 #include <QDialog>
@@ -26,6 +27,8 @@ config_t *profile = nullptr;
 
 extern "C" {
 config_t *obs_frontend_get_profile_config(void) { return profile; }
+bool obs_frontend_streaming_active(void) { return false; }
+bool obs_frontend_virtualcam_active(void) { return false; }
 bool obs_frontend_recording_active(void) { return false; }
 bool obs_frontend_replay_buffer_active(void) { return false; }
 void obs_frontend_recording_stop(void) {}
@@ -118,6 +121,17 @@ int main(int argc, char **argv)
 		  ok = widget->grab().save(output.filePath(name + ".png")) && ok;
 	  };
 	  capture(&dock, "dock");
+	  dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
+	  auto *about = static_cast<AboutUpdates *>(dock.findChild<QDialog *>("aboutUpdates"));
+	  capture(about, "about");
+	  QJsonObject asset{{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
+		{"browser_download_url", "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
+		{"digest", "sha256:" + QString(64, 'a')}};
+	  about->preview({{"tag_name", "v9.0.0"}, {"assets", QJsonArray{asset}},
+		{"body", "Design fixture: example update\n\n• Improved game detection\n• Preset editor fixes"}});
+	  capture(about, "update-available");
+	  about->preview({{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
+	  about->hide();
 	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
 	  dock.resize(captureWidth > 0 ? captureWidth : 300, 280);
 	  capture(&dock, "dock-compact");

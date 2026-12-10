@@ -77,7 +77,15 @@ if ((Get-FileHash -LiteralPath (Join-Path $destination "$name.dll")).Hash -ne
     (Get-FileHash -LiteralPath $sourceDll).Hash) { throw 'Installed DLL verification failed; legacy files were retained.' }
 foreach ($path in $legacy) {
     # Absolute, explicitly named targets checked above; never remove their parent directories.
-    if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
+    if (Test-Path -LiteralPath $path) {
+        try { Remove-Item -LiteralPath $path -Recurse -Force }
+        catch {
+            # Debug symbols cannot be loaded as a plugin; a protected old PDB must not fail an otherwise verified update.
+            if ([IO.Path]::GetExtension($path) -eq '.pdb' -and $_.CategoryInfo.Category -eq 'PermissionDenied') {
+                Write-Warning "Retained protected legacy debug symbols: $path"
+            } else { throw }
+        }
+    }
 }
 Write-Host "Installed to $destination"
 Write-Host "Previous files backed up to $backup"

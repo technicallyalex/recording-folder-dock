@@ -55,6 +55,14 @@ Windows prefers a linked foreground game. If only one linked game is running, it
 
 Detection polls locally about every two seconds. It saves only your chosen executable names, not a process inventory. It does not identify games from a database, launch games, or read game memory. Proton/Wine executable identification is best-effort. **Flatpak cannot inspect host games; automatic switching is unavailable there.** Manual presets remain supported.
 
+## About & updates
+
+Open **About & Updates** at the bottom of the dock for the installed version, release notes, repository, issue reporting and license. Automatic stable-release checks run at most once a day and can be disabled. They contact GitHub; no recording paths or game links are sent.
+
+**Update and restart OBS** downloads the matching package and verifies its SHA-256 digest before requesting a normal OBS shutdown. Recording, streaming, replay, virtual camera and folder changes must finish first; the updater does not stop them. Windows may ask for administrator approval to install. The external helper preserves the previous installation and reopens OBS when enabled. Canceling OBS shutdown cancels installation after a three-minute wait. Native Linux requires `python3` (3.12+) and uses the per-user installer. Flatpak updates stay in the software manager/Flatpak workflow.
+
+Development builds are not downgraded to an older published release. If a release has no matching package or GitHub digest, automatic installation is unavailable. Failed helper details remain in the update staging folder (`recording-folder-dock-updates` under OBS's local application data). Updates never publish a GitHub release.
+
 ## Need help?
 
 [Dock missing, replay not restarting or folder unavailable](docs/TROUBLESHOOTING.md) · [Installation and migration](docs/INSTALLATION.md) · [Development](docs/DEVELOPMENT.md)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
+#include "about-updates.hpp"
 #include <QAccessible>
 #include <QResizeEvent>
 #include <QStyleOptionButton>
@@ -233,6 +234,33 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 		refresh();
 	});
 	layout->addStretch();
+	auto *about = new AboutUpdates(this, settingsFile, [this] {
+		return operation_ != Operation::Idle || picker_ || editor_ || recordingBusy_ || replayBusy_ ||
+			obs_frontend_recording_active() || obs_frontend_replay_buffer_active() ||
+			obs_frontend_streaming_active() || obs_frontend_virtualcam_active();
+	});
+	auto *aboutButton = new QPushButton(tr("About && Updates"), this);
+	aboutButton->setObjectName("aboutUpdatesButton");
+	aboutButton->setAccessibleName(tr("About & Updates"));
+	aboutButton->setFlat(true);
+	aboutButton->setStyleSheet("QPushButton { border: none; background: transparent; padding: 4px; } QPushButton:hover { text-decoration: underline; }");
+	about->updateAvailable = [aboutButton](bool available) {
+		aboutButton->setText(available ? tr("Update available") : tr("About && Updates"));
+	};
+	auto *footer = new QHBoxLayout;
+	auto *brand = new QPushButton(this);
+	brand->setIcon(DockIcons::icon(DockIcons::Logo));
+	brand->setIconSize(QSize(28, 28));
+	brand->setAccessibleName(tr("About Recording Folder Dock"));
+	brand->setToolTip(tr("About & Updates"));
+	brand->setFixedSize(36, 36);
+	brand->setStyleSheet(aboutButton->styleSheet());
+	footer->addWidget(brand);
+	footer->addStretch();
+	footer->addWidget(aboutButton);
+	layout->addLayout(footer);
+	connect(brand, &QPushButton::clicked, aboutButton, &QPushButton::click);
+	connect(aboutButton, &QPushButton::clicked, about, [about] { about->show(); about->raise(); about->activateWindow(); });
 	loadLocations();
 	if (gameAuto_->isChecked() && gameAuto_->isEnabled())
 		gameTimer_->start();
