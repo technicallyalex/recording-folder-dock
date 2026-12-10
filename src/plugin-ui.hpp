@@ -208,10 +208,14 @@ QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
 	for (auto *combo : root->findChildren<QComboBox *>()) {
 		combo->setPalette(palette);
 		auto *view = combo->view();
-		view->setPalette(palette);
-		view->viewport()->setPalette(palette);
+		auto popupPalette = palette;
+		const auto selection = palette.color(QPalette::Highlight);
+		if (contrastRatio(selection, palette.color(QPalette::HighlightedText)) < 4.5)
+			popupPalette.setColor(QPalette::HighlightedText, contrastRatio(selection, Qt::white) > contrastRatio(selection, Qt::black) ? QColor(Qt::white) : QColor(Qt::black));
 		view->setStyleSheet(QString("QAbstractItemView { background: %1; color: %2; border: 1px solid %3; selection-background-color: %4; selection-color: %5; } QAbstractItemView::item { background: %1; color: %2; padding: 4px 7px; } QAbstractItemView::item:selected { background: %4; color: %5; }")
-			.arg(surface, text, border, palette.color(QPalette::Highlight).name(), palette.color(QPalette::HighlightedText).name()));
+			.arg(surface, text, border, selection.name(), popupPalette.color(QPalette::HighlightedText).name()));
+		view->setPalette(popupPalette);
+		view->viewport()->setPalette(popupPalette);
 	}
 	for (auto *button : root->findChildren<QAbstractButton *>())
 		if (button->property("rfdIcon").isValid())
