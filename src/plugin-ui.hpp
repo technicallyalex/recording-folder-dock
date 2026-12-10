@@ -181,6 +181,7 @@ QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; he
 QPushButton#brandButton { background: transparent; border: none; padding: 0; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
+QLineEdit#presetCellEditor { background: %3; color: %1; border: 2px solid #7fa7ff; border-radius: 2px; padding: 2px 4px; selection-background-color: #2856cf; selection-color: white; }
 QComboBox::drop-down { border: none; width: 24px; }
 QMenu, QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; padding: 4px; selection-background-color: #2856cf; selection-color: white; }
 QMenu::item { padding: 7px 16px; border-radius: 3px; }

@@ -3,6 +3,7 @@
 #include "dock-icons.hpp"
 #include "plugin-ui.hpp"
 #include "filename-prefix.hpp"
+#include "preset-cell-delegate.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QFileIconProvider>
@@ -197,6 +198,10 @@ void FolderDock::editPresets()
 	table->setColumnWidth(2, 200);
 	table->setSelectionBehavior(QAbstractItemView::SelectRows);
 	table->setSelectionMode(QAbstractItemView::SingleSelection);
+	table->setItemDelegate(new PresetCellDelegate(table));
+	table->setMouseTracking(true);
+	table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed |
+			       QAbstractItemView::AnyKeyPressed);
 	for (int row = 0; row < locations_.size(); ++row) {
 		table->setItem(row, 0, new QTableWidgetItem(locations_[row].first));
 		table->setItem(row, 1, new QTableWidgetItem(locations_[row].second));

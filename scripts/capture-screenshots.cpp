@@ -22,6 +22,7 @@
 #include <QAbstractItemView>
 #include <QTemporaryDir>
 #include <QToolTip>
+#include <QKeyEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <cstdio>
@@ -243,6 +244,17 @@ int main(int argc, char **argv)
 		  return 1;
 	  editor->resize(960, 420);
 	  capture(editor, "presets");
+	  auto *presetCells = editor->findChild<QTableWidget *>("presetTable");
+	  presetCells->setCurrentCell(0, 3);
+	  presetCells->setFocus();
+	  capture(editor, "preset-cell-focused");
+	  presetCells->editItem(presetCells->item(0, 3));
+	  capture(editor, "preset-cell-editing");
+	  if (auto *cellEditor = presetCells->findChild<QLineEdit *>("presetCellEditor")) {
+		  QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+		  QApplication::sendEvent(cellEditor, &escape);
+	  }
+
 	  editor->findChild<QPushButton *>("filenameSettings")->click();
 	  auto *filenameEditor = editor->findChild<QDialog *>("filenameEditor");
 	  filenameEditor->findChild<QPushButton *>("filenamePresetToggle")->setChecked(true);
