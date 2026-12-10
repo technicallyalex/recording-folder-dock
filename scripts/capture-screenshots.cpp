@@ -40,6 +40,7 @@ bool obs_frontend_streaming_active(void) { return false; }
 bool obs_frontend_virtualcam_active(void) { return false; }
 bool obs_frontend_recording_active(void) { return false; }
 bool obs_frontend_replay_buffer_active(void) { return false; }
+obs_output_t *obs_frontend_get_replay_buffer_output(void) { return nullptr; }
 void obs_frontend_recording_stop(void) {}
 void obs_frontend_replay_buffer_stop(void) {}
 void obs_frontend_replay_buffer_start(void) {}

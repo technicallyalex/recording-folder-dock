@@ -189,13 +189,13 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	gameAuto_->setCheckable(true);
 	DockIcons::set(gameAuto_, DockIcons::Gamepad);
 	gameAuto_->setAccessibleName(tr("Auto-switch preset by game"));
-	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops."));
+	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
 			? QStringLiteral("<qt>%1<br><br>%2</qt>")
 				  .arg(tr("Link a game to a preset in Presets (+). When that game runs, its folder becomes the recording destination. Folder changes wait until recording stops.").toHtmlEscaped(),
-				       tr("With Auto-stop / restart replay enabled, switching restarts replay and discards unsaved footage. Otherwise, switching waits until replay stops.").toHtmlEscaped())
+				       tr("The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved.").toHtmlEscaped())
 			: QStringLiteral("<qt>%1</qt>").arg(tr("Game detection is unavailable in this sandbox. Use native Windows or Linux OBS; manual presets still work.").toHtmlEscaped()));
 	layout->addWidget(gameAuto_);
 	gameSetup_ = new QLabel(tr("No games linked. Open Presets (+), select a preset, then choose ‘Link running game…’."), this);
@@ -224,14 +224,14 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	connect(editPresets_, &QPushButton::clicked, this, &FolderDock::editPresets);
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
 	connect(presetMenu_, &QMenu::aboutToShow, this, &FolderDock::updatePresetMenu);
-	automatic_ = new PluginUi::SwitchButton(tr("Auto-stop / restart replay"), this);
+	automatic_ = new PluginUi::SwitchButton(tr("Stop recording / start replay"), this);
 	DockIcons::set(automatic_, DockIcons::History);
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
-	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
+	automatic_->setAccessibleDescription(tr("Folder changes stop recording and start replay if it is off. An active replay buffer keeps running and preserves unsaved footage. Recording does not restart."));
 	automatic_->setToolTip(QStringLiteral("<qt>%1<br><br>%2</qt>")
-				       .arg(tr("Folder changes stop recording and replay. Only replay restarts, including after canceling the folder picker.").toHtmlEscaped(),
-					    tr("Unsaved replay footage is discarded. Save it before changing folders.").toHtmlEscaped()));
+				       .arg(tr("Folder changes stop recording and start replay if it is off, including after canceling the folder picker.").toHtmlEscaped(),
+					    tr("An active replay buffer keeps running. Cancel leaves its destination unchanged; recording does not restart.").toHtmlEscaped()));
 	layout->addWidget(automatic_);
 	noticePanel_ = new QWidget(this);
 	noticePanel_->setObjectName("dockNotice");
@@ -359,8 +359,14 @@ QString FolderDock::unavailableReason(bool ignoreOutputs) const
 		return tr("Waiting for OBS...");
 	if (!ignoreOutputs && (recordingBusy_ || obs_frontend_recording_active()))
 		return tr("Stop recording before changing the folder.");
-	if (!ignoreOutputs && (replayBusy_ || obs_frontend_replay_buffer_active()))
-		return tr("Stop the replay buffer before changing the folder.");
+	if (replayStarting_ || replayStopping_ || (replayBusy_ && !obs_frontend_replay_buffer_active()))
+		return tr("Wait for the replay buffer to finish starting or stopping.");
+	if (obs_frontend_replay_buffer_active()) {
+		std::unique_ptr<obs_output_t, decltype(&obs_output_release)> output(
+			obs_frontend_get_replay_buffer_output(), obs_output_release);
+		if (!output || QString::fromUtf8(obs_output_get_id(output.get())) != "replay_buffer")
+			return tr("This replay output cannot change folders while running. Stop replay before changing the folder.");
+	}
 	auto *config = obs_frontend_get_profile_config();
 	if (!config)
 		return tr("No OBS profile is available.");
@@ -544,6 +550,16 @@ bool FolderDock::applyFolder(const QString &folder, QString &error)
 	probe.close();
 	auto *config = obs_frontend_get_profile_config();
 	const auto target = destination(config);
+	// Hold a reference across profile persistence. Only the standard OBS replay output
+	// reads its directory at save time. Never reconfigure encoders or its packet queue.
+	std::unique_ptr<obs_output_t, decltype(&obs_output_release)> replayOutput(
+		obs_frontend_replay_buffer_active() ? obs_frontend_get_replay_buffer_output() : nullptr,
+		obs_output_release);
+	if (obs_frontend_replay_buffer_active() && (!replayOutput ||
+	    QString::fromUtf8(obs_output_get_id(replayOutput.get())) != "replay_buffer")) {
+		error = tr("Replay output changed. Please choose the folder again.");
+		return false;
+	}
 	const bool hadValue = config_has_user_value(config, target.section, target.key);
 	const QByteArray previous = value(config, target.section, target.key).toUtf8();
 	const QByteArray encoded = QDir::toNativeSeparators(normalized).toUtf8();
@@ -556,6 +572,13 @@ bool FolderDock::applyFolder(const QString &folder, QString &error)
 		blog(LOG_WARNING, "[recording-folder-dock] Failed to save recording destination; restored previous setting");
 		error = tr("Could not save the OBS profile. The recording folder has not been changed.");
 		return false;
+	}
+	if (replayOutput) {
+		auto *patch = obs_data_create();
+		obs_data_set_string(patch, "directory", encoded.constData());
+		obs_output_update(replayOutput.get(), patch);
+		obs_data_release(patch);
+		blog(LOG_INFO, "[recording-folder-dock] Updated live replay destination without stopping the buffer");
 	}
 	for (const auto &location : locations_)
 		if (normalizedFolder(location.second) == normalizedFolder(normalized))
@@ -603,10 +626,9 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing, bool ga
 	}
 	operation_ = Operation::Stopping;
 	stopRecordingRequested_ = false;
-	stopReplayRequested_ = false;
 	stopStartedAt_ = now();
 	changePoll_->start();
-	// Stop requests are asynchronous. Only open the picker after both STOPPED events.
+	// Recording stop is asynchronous; leave the replay packet queue running.
 	continueFolderChange();
 	refresh();
 }
@@ -629,12 +651,7 @@ void FolderDock::continueFolderChange()
 		stopRecordingRequested_ = true;
 		obs_frontend_recording_stop();
 	}
-	if (!stopReplayRequested_ && !replayStopping_ && obs_frontend_replay_buffer_active()) {
-		stopReplayRequested_ = true;
-		obs_frontend_replay_buffer_stop();
-	}
-	if (recordingBusy_ || replayBusy_ ||
-	    obs_frontend_recording_active() || obs_frontend_replay_buffer_active())
+	if (recordingBusy_ || obs_frontend_recording_active())
 		return;
 	operation_ = Operation::Idle;
 	if (!unavailableReason().isEmpty()) {
@@ -681,7 +698,7 @@ void FolderDock::finishSelection(const QString &folder)
 void FolderDock::beginReplayRestart(bool defer)
 {
 	auto *config = obs_frontend_get_profile_config();
-	if (!config || shuttingDown_ || profileChanging_) return;
+	if (!config || shuttingDown_ || profileChanging_ || obs_frontend_replay_buffer_active()) return;
 	const auto target = destination(config);
 	if (!target.local) return;
 	operation_ = Operation::Restarting;
@@ -716,7 +733,7 @@ void FolderDock::continueReplayRestart()
 	if ((now() - restartStartedAt_) >= 10000) {
 		operation_ = Operation::Idle;
 		// STARTING can be followed by a failed OBS start with no STOPPED event.
-		if (!obs_frontend_replay_buffer_active()) { replayBusy_ = false; replayStopping_ = false; }
+		if (!obs_frontend_replay_buffer_active()) { replayBusy_ = false; replayStarting_ = false; replayStopping_ = false; }
 		blog(LOG_WARNING, "[recording-folder-dock] Replay restart timed out after %d attempts", restartAttempts_);
 		notice_ =
 			tr("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
@@ -818,15 +835,18 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 			blog(LOG_INFO, "[recording-folder-dock] Replay restart confirmed");
 			dock->operation_ = Operation::Idle;
 		}
+		dock->replayStarting_ = event == OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING;
 		dock->replayStopping_ = false;
 		dock->replayBusy_ = true;
 		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPING:
+		dock->replayStarting_ = false;
 		if (dock->operation_ == Operation::Restarting) dock->operation_ = Operation::Idle;
 		dock->replayStopping_ = true;
 		dock->replayBusy_ = true;
 		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
+		dock->replayStarting_ = false;
 		dock->replayStopping_ = false;
 		dock->replayBusy_ = false;
 		break;

@@ -2,7 +2,7 @@
 
 | Symptom | Check | What to do |
 | --- | --- | --- |
-| Game preset does not switch | Auto-switch preset by game enabled; saved executable matches the actual game; recording/replay state | Link the game instead of its launcher. The picker filters system/background entries; if a game is missing, enter its executable filename in the table. Stop recording; with Auto-stop off, also stop replay. Multiple running matches hold the current folder. |
+| Game preset does not switch | Auto-switch preset by game enabled; saved executable matches the actual game; recording/replay state | Link the game instead of its launcher. The picker filters system/background entries; if a game is missing, enter its executable filename in the table. Stop recording. Standard OBS replay buffering does not block switching; wait for any replay startup/shutdown to finish. Multiple running matches hold the current folder. |
 | Automatic folder switching is disabled in Flatpak | OBS is sandboxed | Use native Windows/Linux OBS for detection. Manual presets and folder selection still work in Flatpak. |
 | Dock is missing | OBS version, architecture and package type; **Docks → Recording Folder** | Restart OBS after installation. Check OBS's log for a plugin load error and confirm the [installation location](INSTALLATION.md). |
 | Replay does not restart | Replay Buffer enabled in OBS Output Settings; the dock's failure message; OBS output errors | Correct the output error, then start replay from OBS Controls. Recording stays stopped by design. |
@@ -15,7 +15,7 @@
 
 Use **Dismiss** to hide a failure message. A different problem or another failed folder-change attempt can show a new message. Successful actions do not add status text. Preset editor **Save** saves all edits without changing the destination. **Save and use selected** saves all edits and applies the selected preset; any invalid preset must be fixed first. Validation selects that preset and focuses the relevant field.
 
-Save any replay footage you want to keep before changing destinations in automatic mode. Stopping replay discards unsaved footage. Canceling folder selection resumes replay on the original destination, while recording stays stopped.
+Folder changes preserve an active standard OBS replay buffer. Future saves use the new folder; a save already in progress can still use the previous folder. Canceling leaves the destination unchanged. The dock refuses unsupported live replay outputs instead of stopping them. Manually stopping replay in OBS still discards unsaved footage. **Stop recording / start replay** starts replay if it is off; it does not restart recordings.
 
 For a report, include plugin and OBS versions, operating system, package type, steps to reproduce and the relevant `[recording-folder-dock]` log entries. Review logs and screenshots for personal folder names or other private details before sharing. [Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues).
 

@@ -128,9 +128,9 @@ private:
 	QString restartKey_;
 	bool automaticChange_ = false;
 	bool recordingStopping_ = false;
+	bool replayStarting_ = false;
 	bool replayStopping_ = false;
 	bool stopRecordingRequested_ = false;
-	bool stopReplayRequested_ = false;
 	QString notice_;
 	QPointer<QFileDialog> picker_;
 	bool recordingBusy_ = false;

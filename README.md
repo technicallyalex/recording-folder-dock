@@ -29,9 +29,9 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 - **Choose folder** selects the recording destination; **Open folder** opens it in your file manager.
 - **Presets** selects a saved location. **+** opens the preset manager. Select a preset in the left list, then edit its fields on the right. Use **Choose…** beside the folder field to browse. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders. Switching presets keeps unsaved edits until Save or Cancel. The preset manager remembers its window size and list width between sessions.
 - **Recents** lists the last ten successful destinations. **Clear recents** clears the list without deleting folders or recordings.
-- **Auto-stop / restart replay** stops recording and replay before a folder change. Only replay restarts; recording stays stopped. Canceling the folder picker resumes replay on the unchanged destination. Enable Replay Buffer in OBS Output Settings first. The toggle remembers its state.
+- **Stop recording / start replay** stops an active recording before a manual folder change and starts replay if it is off. Recording stays stopped. The toggle remembers its state; enable Replay Buffer in OBS Output Settings before using it.
 
-**Save replay footage before changing folders. Auto-stop discards unsaved replay footage.**
+An active OBS replay buffer keeps running during folder changes and retains unsaved footage. Future replay saves use the new folder. Canceling the picker leaves the destination unchanged. A save already being processed keeps its original destination. No extra encoding or replay-file moves are used. Unsupported replay outputs must be stopped manually.
 
 A checkmark means the folder reports read/write access; a cross means it is unavailable or restricted. A neutral indicator means the folder check is pending. Failures appear in a dismissible message. The indicator does not guarantee free disk space or a successful recording.
 
@@ -49,7 +49,7 @@ On native Windows/Linux OBS:
 
 If no games are linked, the dock shows setup instructions. Leave the game executable blank for presets you only want to select manually.
 
-Missing preset folders are created automatically. The mode remembers whether it is enabled. It waits for a stable match and **never stops an active recording**; changes wait until recording stops. Replay follows **Auto-stop / restart replay**: when that toggle is off, stop replay before the folder can change; when it is on, replay stops and restarts, discarding unsaved footage.
+Missing preset folders are created automatically. The mode remembers whether it is enabled. It waits for a stable match and **never stops an active recording**; changes wait until recording stops. An active replay buffer stays running and future saves use the selected preset folder, regardless of the **Stop recording / start replay** toggle.
 
 Windows prefers a linked foreground game. If only one linked game is running, it can select that preset even while OBS is in front. With multiple linked games and no clear foreground match, the current folder stays unchanged. Native Linux uses running executable names; multiple matches wait for ambiguity to clear. Closing a game keeps the last destination. A manual folder change is respected until another game is selected or all linked games have exited.
 

@@ -6,6 +6,7 @@
 #include "filename-prefix.hpp"
 #include "about-updates.hpp"
 #include <util/config-file.h>
+#include <obs.h>
 #include <QApplication>
 #include <QSettings>
 #include <QComboBox>
@@ -37,6 +38,10 @@ namespace {
 config_t *profile = nullptr;
 bool recording = false;
 bool replay = false;
+obs_data_t *replaySettings = nullptr;
+obs_output_t *replayOutput = reinterpret_cast<obs_output_t *>(1);
+bool replayOutputAvailable = true;
+const char *replayOutputId = "replay_buffer";
 obs_frontend_event_cb callback = nullptr;
 void *callbackData = nullptr;
 int checks = 0;
@@ -69,6 +74,14 @@ bool obs_frontend_streaming_active(void) { return false; }
 bool obs_frontend_virtualcam_active(void) { return false; }
 bool obs_frontend_recording_active(void) { return recording; }
 bool obs_frontend_replay_buffer_active(void) { return replay; }
+obs_output_t *obs_frontend_get_replay_buffer_output(void) {
+	if (!replayOutputAvailable) return nullptr;
+	return replayOutput;
+}
+const char *obs_output_get_id(const obs_output_t *) { return replayOutputId; }
+void obs_output_release(obs_output_t *) {}
+obs_data_t *obs_output_get_settings(const obs_output_t *) { obs_data_addref(replaySettings); return replaySettings; }
+void obs_output_update(obs_output_t *, obs_data_t *patch) { obs_data_apply(replaySettings, patch); }
 void obs_frontend_recording_stop(void) { ++stopRecordingCalls; }
 void obs_frontend_replay_buffer_stop(void) { ++stopReplayCalls; }
 void obs_frontend_replay_buffer_start(void) { ++startReplayCalls; }
@@ -90,6 +103,9 @@ int main(int argc, char **argv)
 	// Headless tests need Qt widgets; production uses the native platform picker.
 	QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
 	QApplication app(argc, argv);
+	replaySettings = obs_data_create();
+	obs_data_set_string(replaySettings, "format", "Replay %CCYY");
+
 	for (int appearance : {1, 2}) {
 		QWidget root;
 		root.resize(240, 60);
@@ -196,13 +212,37 @@ int main(int argc, char **argv)
 		check(!dock.applyFolder(temp.path(), error), "stopping recording blocks change");
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		replay = true;
-		check(!dock.applyFolder(temp.path(), error), "active replay blocks change");
+		check(dock.applyFolder(temp.path(), error), "active replay permits live folder change");
+	auto *liveSettings = obs_output_get_settings(replayOutput);
+	check(QString::fromUtf8(obs_data_get_string(liveSettings, "directory")) == QDir::toNativeSeparators(temp.path()), "live replay destination updated");
+	check(QString::fromUtf8(obs_data_get_string(liveSettings, "format")) == "Replay %CCYY", "directory patch preserves filename settings");
+	obs_data_release(liveSettings);
+	const int preservedStops = stopReplayCalls, preservedStarts = startReplayCalls;
+	check(!dock.applyFolder(temp.filePath("missing-live"), error), "invalid live destination rejected");
+	check(QString::fromUtf8(obs_data_get_string(replaySettings, "directory")) == QDir::toNativeSeparators(temp.path()), "failed selection preserves live replay directory");
+	replayOutputId = "other_output";
+	check(!dock.applyFolder(folder, error), "unsupported active output rejects live switching");
+	replayOutputId = "replay_buffer";
+	check(stopReplayCalls == preservedStops && startReplayCalls == preservedStarts, "live switching and failures never stop or start replay");
+	event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING);
+	check(!dock.applyFolder(folder, error), "STARTING blocks switching even if active flag is true");
+	event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
+	replayOutputAvailable = false;
+	check(!dock.applyFolder(folder, error), "missing active replay output rejects change");
+	check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()), "unsupported output leaves profile intact");
+	replayOutputAvailable = true;
+	event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPING);
+	check(!dock.applyFolder(folder, error), "stopping replay blocks change");
+	event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		replay = false;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING);
 		check(!dock.applyFolder(temp.path(), error), "starting replay blocks change");
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		config_set_string(profile, "Output", "Mode", "Advanced");
-		check(dock.applyFolder(folder, error), "advanced standard saved");
+		replay = true;
+		check(dock.applyFolder(folder, error), "advanced standard saved with live replay");
+		check(QString::fromUtf8(obs_data_get_string(replaySettings, "directory")) == expected, "advanced live replay directory matches profile");
+		replay = false;
 		check(get("AdvOut", "RecFilePath") == expected, "advanced standard key");
 		config_set_string(profile, "AdvOut", "RecType", "FFmpeg");
 		config_set_bool(profile, "AdvOut", "FFOutputToFile", false);
@@ -222,24 +262,22 @@ int main(int argc, char **argv)
 		automatic->setChecked(true);
 		check(choose->isEnabled(), "automatic mode permits choosing while active");
 		choose->click();
-		check(stopRecordingCalls == 1 && stopReplayCalls == 1, "both outputs asked to stop");
+		check(stopRecordingCalls == 1 && stopReplayCalls == 0, "only recording asked to stop");
 		check(!choose->isEnabled() && !automatic->isEnabled(), "operation cannot be duplicated or toggled halfway");
 		QApplication::processEvents();
 		check(!dock.findChild<QFileDialog *>(), "picker waits for stops");
 		recording = false;
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		QApplication::processEvents();
-		check(!dock.findChild<QFileDialog *>(), "recording stop alone does not open picker");
-		replay = false;
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
-		QApplication::processEvents();
+		check(dock.findChild<QFileDialog *>(), "recording stop opens picker while replay keeps running");
 		auto *picker = dock.findChild<QFileDialog *>();
-		check(picker != nullptr, "picker opens after both stop");
+		check(picker != nullptr, "picker opens with replay still active");
 		picker->findChild<QLineEdit *>("fileNameEdit")->setText(temp.path());
 		check(picker->selectedFiles().value(0) == temp.path(), "picker contains chosen directory");
 		QMetaObject::invokeMethod(picker, "done", Qt::DirectConnection, Q_ARG(int, QDialog::Accepted));
 		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()), "picker saves selected path");
-		check(startReplayCalls == 1, "replay requested only after successful selection");
+		check(startReplayCalls == 0 && stopReplayCalls == 0 && replay, "successful selection keeps replay uninterrupted");
+		replay = false;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -248,11 +286,11 @@ int main(int argc, char **argv)
 		QApplication::processEvents();
 		picker = dock.findChild<QFileDialog *>();
 		check(picker != nullptr, "idle automatic mode opens picker without stop requests");
-		check(stopRecordingCalls == 1 && stopReplayCalls == 1, "idle outputs are not stopped");
+		check(stopRecordingCalls == 1 && stopReplayCalls == 0, "idle outputs are not stopped");
 		picker->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		QApplication::processEvents();
-		check(startReplayCalls == 2, "cancel restarts replay in automatic mode");
+		check(startReplayCalls == 1, "cancel starts inactive replay in automatic mode");
 		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()), "cancel preserves recording folder");
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
@@ -264,8 +302,9 @@ int main(int argc, char **argv)
 		replay = false;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		QApplication::processEvents();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		check(!dock.findChild<QFileDialog *>(), "profile change cancels pending picker");
-		check(startReplayCalls == 2, "profile change does not restart replay");
+		check(startReplayCalls == 1, "profile change does not restart replay");
 		automatic->setChecked(false);
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
 		check(!dock.applyFolder(temp.path(), error), "profile transition blocks changes");
@@ -287,13 +326,17 @@ int main(int argc, char **argv)
 		check(profile != nullptr, "create profile for save failure");
 		check(QFile::remove(unsavableIni) && QDir().rmdir(removedParent), "remove temporary profile parent");
 		config_set_string(profile, "SimpleOutput", "FilePath", "original");
+		replay = true;
+		obs_data_set_string(replaySettings, "directory", "unchanged-on-save-failure");
 		check(!dock.applyFolder(folder, error), "save failure reported");
 		check(get("SimpleOutput", "FilePath") == "original", "save failure restores previous value");
+		check(QString::fromUtf8(obs_data_get_string(replaySettings, "directory")) == "unchanged-on-save-failure", "profile save failure leaves live replay unchanged");
 		config_set_default_string(profile, "SimpleOutput", "FilePath", "default");
 		config_remove_value(profile, "SimpleOutput", "FilePath");
 		check(!dock.applyFolder(folder, error), "default save failure reported");
 		check(!config_has_user_value(profile, "SimpleOutput", "FilePath"), "rollback preserves default inheritance");
 		check(get("SimpleOutput", "FilePath") == "default", "rollback restores default path");
+		replay = false;
 		event(OBS_FRONTEND_EVENT_EXIT);
 		check(!dock.applyFolder(folder, error), "shutdown blocks writes");
 	}
@@ -430,16 +473,9 @@ int main(int argc, char **argv)
 			}
 		};
 		const int before = startReplayCalls;
-		replay = true;
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
-		presets->actions().first()->trigger();
-		// STOPPED notification arrives before the frontend active flag settles.
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
-		QApplication::processEvents();
-		check(startReplayCalls == before, "stale active flag delays restart safely");
 		replay = false;
-		wait(400);
-		check(startReplayCalls == before + 1, "polling resumes after stop flag settles without another event");
+		presets->actions().first()->trigger();
+		check(startReplayCalls == before + 1, "inactive replay starts after selecting preset");
 		check(!dock.findChild<QPushButton *>("presets")->isEnabled(), "switching is locked until replay restart confirms");
 		wait(1600);
 		check(startReplayCalls == before + 2, "ignored replay start request is retried");
@@ -490,21 +526,23 @@ int main(int argc, char **argv)
 		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
 		automatic->setChecked(true);
 		const QString original = get("SimpleOutput", "FilePath");
+		obs_data_set_string(replaySettings, "directory", original.toUtf8().constData());
 		const int before = startReplayCalls;
 		const int recordStops = stopRecordingCalls;
 		replay = true;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
+		const int replayStops = stopReplayCalls;
 		choose->click();
-		replay = false;
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		QApplication::processEvents();
 		auto *picker = dock.findChild<QFileDialog *>();
-		check(picker != nullptr, "cancel test opens picker after stopping replay");
+		check(picker != nullptr, "cancel test opens picker with live replay");
 		picker->close();
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-		check(startReplayCalls == before + 1, "closing folder dialog resumes stopped replay");
+		check(startReplayCalls == before && stopReplayCalls == replayStops && replay, "closing folder dialog keeps active replay uninterrupted");
+		replay = false;
 		check(get("SimpleOutput", "FilePath") == original, "closing dialog preserves original destination");
+		check(QString::fromUtf8(obs_data_get_string(replaySettings, "directory")) == original, "cancel leaves live replay destination unchanged");
 		check(stopRecordingCalls == recordStops, "cancel recovery does not affect recording");
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
@@ -515,14 +553,14 @@ int main(int argc, char **argv)
 		picker->reject();
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-		check(startReplayCalls == before + 1, "manual-mode cancel does not start replay");
+		check(startReplayCalls == before, "manual-mode cancel does not start replay");
 		automatic->setChecked(true);
 		choose->click();
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGED);
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-		check(startReplayCalls == before + 1, "profile-triggered dialog rejection does not resume replay");
+		check(startReplayCalls == before, "profile-triggered dialog rejection does not resume replay");
 	}
 	{
 		FolderDock dock(nullptr, preferences, {}, true);
@@ -862,8 +900,8 @@ int main(int argc, char **argv)
 		snapshot = {{{"GameA.exe", true}}, true};
 		scan();
 		scan();
-		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameB),
-		      "active replay blocks automatic switching when auto-stop is off");
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "game switches with replay running and auto-stop off");
 		replay = false;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		scan();
@@ -917,13 +955,13 @@ int main(int argc, char **argv)
 		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
 		tick += 2000;
 		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
-		check(stopReplayCalls == beforeStopReplay + 1, "game switch can stop replay when auto-stop is enabled");
+		check(stopReplayCalls == beforeStopReplay, "game switch preserves replay when auto-stop is enabled");
 		recording = true;
 		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
 		QMetaObject::invokeMethod(dock.findChild<QTimer *>("operationPoll"), "timeout");
 		check(stopRecordingCalls == beforeStopRecord &&
-			      get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()),
-		      "recording started during replay shutdown cancels game switch without cutting recording");
+			      get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameA),
+		      "new recording after live game switch is never stopped");
 		recording = false;
 		replay = false;
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
@@ -1275,6 +1313,7 @@ int main(int argc, char **argv)
 		check(scroll->viewport()->rect().contains(visibleButton), "keyboard focus scrolls the complete filename button into view");
 	}
 	config_close(profile);
+	obs_data_release(replaySettings);
 	std::printf("PASS: %d checks\n", checks);
 	return 0;
 }
