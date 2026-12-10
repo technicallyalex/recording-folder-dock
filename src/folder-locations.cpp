@@ -4,6 +4,7 @@
 #include "plugin-ui.hpp"
 #include "filename-prefix.hpp"
 #include "preset-cell-delegate.hpp"
+#include "preset-table.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QFileIconProvider>
@@ -180,7 +181,7 @@ void FolderDock::editPresets()
 	layout->setSpacing(12);
 	auto *management = new QHBoxLayout;
 	layout->addLayout(management);
-	auto *table = new QTableWidget(static_cast<int>(locations_.size()), 4, dialog);
+	auto *table = new PresetTable(static_cast<int>(locations_.size()), 4, dialog);
 	table->setObjectName("presetTable");
 	table->setAccessibleName(tr("Recording folder presets"));
 	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Linked game (optional)"), tr("Filename label (optional)")});
@@ -208,7 +209,13 @@ void FolderDock::editPresets()
 		table->setItem(row, 2, new QTableWidgetItem(games_.value(locations_[row].first)));
 		table->setItem(row, 3, new QTableWidgetItem(filenameLabels_.value(locations_[row].first)));
 	}
-	layout->addWidget(table);
+	auto *gridArea = new QWidget(dialog);
+	auto *gridLayout = new QVBoxLayout(gridArea);
+	gridLayout->setContentsMargins(0, 0, 0, 0);
+	gridLayout->setSpacing(0);
+	gridLayout->addWidget(table, 1);
+	gridLayout->setAlignment(Qt::AlignTop);
+	layout->addWidget(gridArea, 1);
 	auto updateTooltips = [table] {
 		for (int row = 0; row < table->rowCount(); ++row)
 			for (int column = 0; column < table->columnCount(); ++column)

@@ -172,7 +172,7 @@ int main(int argc, char **argv)
 	  QApplication::processEvents();
 	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
 	  auto capture = [&output, &ok](QWidget *widget, const QString &name) {
-		  QApplication::processEvents();
+		  for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
 		  ok = widget->grab().save(output.filePath(name + ".png")) && ok;
 	  };
 	  capture(&dock, "dock");
@@ -244,6 +244,10 @@ int main(int argc, char **argv)
 		  return 1;
 	  editor->resize(960, 420);
 	  capture(editor, "presets");
+	  editor->resize(960, 650);
+	  capture(editor, "presets-tall");
+	  editor->resize(960, 420);
+
 	  auto *presetCells = editor->findChild<QTableWidget *>("presetTable");
 	  presetCells->setCurrentCell(0, 3);
 	  presetCells->setFocus();
@@ -276,6 +280,8 @@ int main(int argc, char **argv)
 	  table->item(2, 1)->setText("Tutorials");
 	  editor->findChild<QPushButton *>("usePreset")->click();
 	  capture(editor, "preset-validation");
+	  table->setRowCount(25);
+	  capture(editor, "presets-scrolling");
 	  editor->reject();
 	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	  config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
