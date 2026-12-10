@@ -101,19 +101,19 @@ QLabel#fieldLabel { font-size: 11pt; }
 QLabel#sectionHeading { font-size: 15pt; font-weight: 600; }
 QLabel#updateStatus { font-size: 12pt; font-weight: 600; }
 QLabel#productLogo { background: #e2e4e9; border-radius: 6px; }
-QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); color: %1; border: 1px solid %4; border-radius: 4px; padding: 8px 10px; min-height: 18px; }
+QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); color: %1; border: 1px solid %4; border-radius: 4px; padding: 5px 8px; }
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
 QPushButton:focus { border: 1px solid #7fa7ff; }
 QPushButton:disabled { color: %6; background: %2; }
 QPushButton:checked, QPushButton#installUpdate { background: #2856cf; color: white; border-color: #6687e1; }
-QPushButton#autoGamePreset, QPushButton#automaticFolderChange { min-height: 50px; padding: 0; border: none; background: transparent; }
+QPushButton#autoGamePreset, QPushButton#automaticFolderChange { padding: 0; border: none; background: transparent; }
 QPushButton#aboutUpdatesButton { background: transparent; border: none; padding: 4px; }
 QPushButton#aboutUpdatesButton:hover { background: %3; }
 QPushButton#presets, QPushButton#recents { text-align: left; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
 QPushButton#brandButton { background: #e2e4e9; border: none; padding: 0; }
-QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 7px; selection-background-color: #2856cf; selection-color: white; }
+QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 5px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
 QComboBox::drop-down { border: none; width: 24px; }
 QMenu, QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; padding: 4px; selection-background-color: #2856cf; selection-color: white; }
@@ -182,15 +182,15 @@ public:
 		policy.setHeightForWidth(true);
 		setSizePolicy(policy);
 		setCursor(Qt::PointingHandCursor);
-		setMinimumHeight(50);
+		setMinimumHeight(44);
 	}
-	QSize sizeHint() const override { return QSize(280, qMax(50, fontMetrics().height() * 2 + 16)); }
-	QSize minimumSizeHint() const override { return QSize(180, 50); }
+	QSize sizeHint() const override { return QSize(280, qMax(44, fontMetrics().height() * 2 + 12)); }
+	QSize minimumSizeHint() const override { return QSize(180, 44); }
 	bool hasHeightForWidth() const override { return true; }
 	int heightForWidth(int width) const override
 	{
-		return qMax(50, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000),
-			Qt::TextWordWrap, text()).height() + 16);
+		return qMax(44, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000),
+			Qt::TextWordWrap, text()).height() + 12);
 	}
 protected:
 	void resizeEvent(QResizeEvent *event) override
@@ -202,7 +202,7 @@ protected:
 	void changeEvent(QEvent *event) override
 	{
 		QPushButton::changeEvent(event);
-		if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+		if (event->type() == QEvent::FontChange)
 			QTimer::singleShot(0, this, [this] {
 				const int needed = heightForWidth(width());
 				if (minimumHeight() != needed) setMinimumHeight(needed);

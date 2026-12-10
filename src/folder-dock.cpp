@@ -120,8 +120,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	scroll->setWidget(content);
 	outer->addWidget(scroll);
 	auto *layout = new QVBoxLayout(content);
-	layout->setContentsMargins(14, 14, 14, 10);
-	layout->setSpacing(10);
+	layout->setContentsMargins(10, 10, 10, 8);
+	layout->setSpacing(6);
 	path_ = new QLineEdit(this);
 	path_->setObjectName("recordingFolderPath");
 	path_->setReadOnly(true);
@@ -167,19 +167,19 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	auto *locationsRow = new QHBoxLayout;
 	locationsRow->addWidget(presets_, 1);
 	locationsRow->addWidget(editPresets_);
-	layout->addSpacing(8);
+	layout->addSpacing(4);
 	auto *presetLabel = new QLabel(tr("Presets"), this);
 	presetLabel->setObjectName("fieldLabel");
 	presetLabel->setBuddy(presets_);
 	layout->addWidget(presetLabel);
 	layout->addLayout(locationsRow);
-	layout->addSpacing(6);
+	layout->addSpacing(2);
 	auto *recentsLabel = new QLabel(tr("Recents"), this);
 	recentsLabel->setObjectName("fieldLabel");
 	recentsLabel->setBuddy(recents_);
 	layout->addWidget(recentsLabel);
 	layout->addWidget(recents_);
-	layout->addSpacing(18);
+	layout->addSpacing(8);
 	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
@@ -272,7 +272,6 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 		if (operation_ != Operation::Stopping && operation_ != Operation::Restarting) changePoll_->stop();
 		refresh();
 	});
-	layout->addStretch();
 	auto *about = new AboutUpdates(this, settingsFile, [this] {
 		return operation_ != Operation::Idle || picker_ || editor_ || recordingBusy_ || replayBusy_ ||
 			obs_frontend_recording_active() || obs_frontend_replay_buffer_active() ||
@@ -304,6 +303,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	footer->addStretch();
 	footer->addWidget(aboutButton);
 	layout->addLayout(footer);
+	layout->addStretch();
 	connect(brand, &QPushButton::clicked, aboutButton, &QPushButton::click);
 	connect(aboutButton, &QPushButton::clicked, about, [about] { about->show(); about->raise(); about->activateWindow(); });
 	loadLocations();

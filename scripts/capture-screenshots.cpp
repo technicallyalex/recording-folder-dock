@@ -186,14 +186,14 @@ int main(int argc, char **argv)
 	  about->preview({{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
 	  about->hide();
 	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
-	  dock.resize(captureWidth > 0 ? captureWidth : 300, 580);
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
 	  capture(&dock, "dock-compact");
 	  dock.resize(240, 180);
 	  capture(&dock, "dock-short");
 	  auto *dockScroll = dock.findChild<QScrollArea *>("dockScrollArea");
 	  dockScroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
 	  capture(&dock, "dock-short-footer");
-	  dock.resize(captureWidth > 0 ? captureWidth : 300, 580);
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
 	  dockScroll->verticalScrollBar()->setValue(0);
 	  for (const auto &name : {"autoGamePreset", "automaticFolderChange"}) {
 		  auto *button = dock.findChild<QPushButton *>(name);

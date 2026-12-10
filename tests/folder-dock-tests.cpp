@@ -22,6 +22,7 @@
 #include <QKeyEvent>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QEnterEvent>
 #include <cstdio>
 #include <cstdlib>
 
@@ -652,6 +653,32 @@ int main(int argc, char **argv)
 		scroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
 		QApplication::processEvents();
 		check(scroll->verticalScrollBar()->value() > 0, "short dock keeps footer reachable");
+		dock.resize(300, 700);
+		for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+		auto geometrySnapshot = [&dock] {
+			QList<QRect> result;
+			for (auto *widget : dock.findChildren<QPushButton *>())
+				if (widget->isVisibleTo(&dock)) result.append(QRect(widget->mapTo(&dock, QPoint()), widget->size()));
+			return result;
+		};
+		const auto stableGeometry = geometrySnapshot();
+		for (const auto &name : {"chooseFolder", "presets", "autoGamePreset", "aboutUpdatesButton"}) {
+			auto *target = dock.findChild<QPushButton *>(name);
+			target->setAttribute(Qt::WA_UnderMouse, true);
+			QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(target->mapToGlobal(QPoint(5, 5))));
+			QApplication::sendEvent(target, &enter);
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			check(geometrySnapshot() == stableGeometry, "hover does not move or resize dock controls");
+			target->setAttribute(Qt::WA_UnderMouse, false);
+			QEvent leave(QEvent::Leave);
+			QApplication::sendEvent(target, &leave);
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			check(geometrySnapshot() == stableGeometry, "leaving hover preserves dock geometry");
+			target->setFocus();
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			check(geometrySnapshot() == stableGeometry, "keyboard focus preserves dock geometry");
+		}
+
 
 		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
 		auto *about = dock.findChild<QDialog *>("aboutUpdates");
