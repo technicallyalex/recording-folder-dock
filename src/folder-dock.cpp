@@ -2,6 +2,7 @@
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
 #include "about-updates.hpp"
+#include "plugin-ui.hpp"
 #include <QAccessible>
 #include <QResizeEvent>
 #include <QStyleOptionButton>
@@ -92,6 +93,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 {
 	if (!settingsFile.isEmpty())
 		settings_ = std::make_unique<QSettings>(settingsFile, QSettings::IniFormat);
+	PluginUi::apply(this, settings_ ? settings_->value("appearance", 0).toInt() : 0);
+	new PluginUi::ThemeWatcher(this);
 	lifetime_.start();
 	healthPool_.setMaxThreadCount(1);
 	gamePool_.setMaxThreadCount(1);
@@ -143,7 +146,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	locationsRow->addWidget(editPresets_);
 	layout->addLayout(locationsRow);
 	layout->addWidget(recents_);
-	gameAuto_ = new QPushButton(tr("Auto-switch preset by game"), this);
+	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
 	gameAuto_->setIcon(DockIcons::icon(DockIcons::Gamepad));
@@ -183,7 +186,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	connect(editPresets_, &QPushButton::clicked, this, &FolderDock::editPresets);
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
 	connect(presetMenu_, &QMenu::aboutToShow, this, &FolderDock::updatePresetMenu);
-	automatic_ = new QPushButton(tr("Auto-stop / restart replay"), this);
+	automatic_ = new PluginUi::SwitchButton(tr("Auto-stop / restart replay"), this);
+	automatic_->setIcon(DockIcons::icon(DockIcons::History));
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
 	automatic_->setAccessibleDescription(tr("Folder changes stop recording and replay. Only replay restarts. Save any replay footage you want to keep before changing folders."));
@@ -244,7 +248,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	aboutButton->setObjectName("aboutUpdatesButton");
 	aboutButton->setAccessibleName(tr("About & Updates"));
 	aboutButton->setFlat(true);
-	aboutButton->setStyleSheet("QPushButton { border: none; background: transparent; padding: 4px; } QPushButton:hover { text-decoration: underline; }");
+
 	about->updateAvailable = [aboutButton](bool available) {
 		aboutButton->setText(available ? tr("Update available") : tr("About && Updates"));
 	};
@@ -255,15 +259,13 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	auto *footer = new QHBoxLayout;
 	footer->setContentsMargins(2, 4, 2, 0);
 	auto *brand = new QPushButton(this);
+	brand->setObjectName("brandButton");
 	brand->setIcon(DockIcons::icon(DockIcons::Logo));
 	brand->setIconSize(QSize(28, 28));
 	brand->setAccessibleName(tr("About Recording Folder Dock"));
 	brand->setToolTip(tr("About & Updates"));
 	brand->setFixedSize(36, 36);
-	const bool darkLogoSurface = palette().color(QPalette::Window).lightness() < 128;
-	brand->setStyleSheet(darkLogoSurface
-		? "QPushButton { border: none; border-radius: 4px; background: #e2e4e9; padding: 0; } QPushButton:hover { background: white; }"
-		: "QPushButton { border: none; border-radius: 4px; background: transparent; padding: 0; } QPushButton:hover { background: #e2e4e9; }");
+
 	footer->addWidget(brand);
 	footer->addStretch();
 	footer->addWidget(aboutButton);

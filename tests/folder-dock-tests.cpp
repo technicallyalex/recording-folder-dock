@@ -19,6 +19,7 @@
 #include <QLabel>
 #include <QTemporaryDir>
 #include <QToolTip>
+#include <QKeyEvent>
 #include <cstdio>
 #include <cstdlib>
 
@@ -633,6 +634,24 @@ int main(int argc, char **argv)
 		      "enabling automatic switching without links explains setup");
 		button->setChecked(false);
 		check(help->isHidden(), "turning automatic switching off hides setup instructions");
+		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
+		auto *about = dock.findChild<QDialog *>("aboutUpdates");
+		auto *appearance = about->findChild<QComboBox *>("appearanceChoice");
+		appearance->setCurrentIndex(2);
+		check(dock.palette().color(QPalette::Window).lightness() > 128, "custom Light applies to dock");
+		check(about->palette().color(QPalette::Window).lightness() > 128, "custom Light applies to dialog");
+		appearance->setCurrentIndex(1);
+		check(dock.palette().color(QPalette::Window).lightness() < 128, "custom Dark applies independently of host");
+		QSettings persisted(temp.filePath("unlinked-game.ini"), QSettings::IniFormat);
+		check(persisted.value("appearance").toInt() == 1, "custom appearance persists");
+		button->setFocus();
+		QKeyEvent spaceDown(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+		QKeyEvent spaceUp(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
+		QApplication::sendEvent(button, &spaceDown);
+		QApplication::sendEvent(button, &spaceUp);
+		check(button->isChecked(), "custom switch retains keyboard toggle behavior");
+		about->hide();
+
 	}
 	const QString gameA = temp.filePath("auto/Game A");
 	const QString gameB = temp.filePath("auto/Game B");

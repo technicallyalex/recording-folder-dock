@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "about-updates.hpp"
 #include "dock-icons.hpp"
+#include "plugin-ui.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QCryptographicHash>
@@ -46,6 +47,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	: QDialog(parent), settings_(settingsFile, QSettings::IniFormat), busy_(std::move(busy))
 {
 	setObjectName("aboutUpdates");
+	PluginUi::apply(this, PluginUi::appearance(parent));
 	setWindowTitle(tr("About & Updates"));
 	resize(600, 590);
 	setMinimumWidth(520);
@@ -53,24 +55,23 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	dialogFont.setPointSizeF(qMax(10.0, dialogFont.pointSizeF()));
 	setFont(dialogFont);
 	const bool darkAppearance = palette().color(QPalette::Window).lightness() < 128;
-	setStyleSheet(darkAppearance
-		? "QDialog#aboutUpdates { background: #23242a; } QDialog#aboutUpdates QPushButton { padding: 7px 14px; border: 1px solid #555861; border-radius: 4px; background: #36383f; color: #f1f1f3; } QDialog#aboutUpdates QPushButton:hover { background: #42454e; }"
-		: "QDialog#aboutUpdates QPushButton { padding: 7px 14px; }");
+
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(24, 24, 24, 20);
 	layout->setSpacing(12);
 	auto *identity = new QHBoxLayout;
 	auto *logo = new QLabel(this);
+	logo->setObjectName("productLogo");
 	logo->setPixmap(DockIcons::icon(DockIcons::Logo).pixmap(QSize(56, 56), devicePixelRatioF()));
 	logo->setFixedSize(72, 72);
 	logo->setAlignment(Qt::AlignCenter);
-	if (darkAppearance) logo->setStyleSheet("QLabel { background: #e2e4e9; border-radius: 6px; }");
 	identity->setSpacing(18);
 	identity->addWidget(logo);
 	auto *name = new QLabel(tr("<b>Recording Folder Dock</b><br>Version %1").arg(RFD_VERSION), this);
 	QFont identityFont = name->font();
 	identityFont.setPointSizeF(qMax(10.0, identityFont.pointSizeF() * 1.45));
 	name->setFont(identityFont);
+	name->setObjectName("productName");
 	name->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	identity->addWidget(name, 1);
 	layout->addLayout(identity);
@@ -93,9 +94,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	check_->setObjectName("checkUpdates");
 	install_ = new QPushButton(tr("Update and restart OBS"), this);
 	install_->setObjectName("installUpdate");
-	const auto accent = palette().color(QPalette::Highlight);
-	install_->setStyleSheet(QString("QPushButton { background: %1; color: %2; padding: 7px 12px; border-radius: 4px; } QPushButton:hover { background: %3; } QPushButton:disabled { background: palette(button); color: palette(mid); }")
-		.arg(accent.name(), palette().color(QPalette::HighlightedText).name(), accent.lighter(115).name()));
+
 	install_->hide();
 	actions->addWidget(check_);
 	actions->addWidget(install_);
@@ -111,6 +110,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	preferences->addStretch();
 	layout->addLayout(preferences);
 	auto *heading = new QLabel(tr("What’s new"), this);
+	heading->setObjectName("sectionHeading");
 	heading->setFont(bold);
 	layout->addWidget(heading);
 	notes_ = new QTextBrowser(this);
@@ -124,12 +124,31 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	notes_->setPlainText(tr("Automatic game presets, a refined preset manager and clearer recording/replay controls.\n\nCheck for updates to load published release notes."));
 	layout->addWidget(notes_, 1);
 	layout->addWidget(divider(this));
+	auto *appearanceRow = new QHBoxLayout;
+	auto *appearanceLabel = new QLabel(tr("Appearance"), this);
+	auto *appearanceChoice = new QComboBox(this);
+	appearanceChoice->setObjectName("appearanceChoice");
+	appearanceChoice->setAccessibleName(tr("Plugin appearance"));
+	appearanceChoice->addItems({tr("Follow OBS"), tr("Dark"), tr("Light")});
+	appearanceChoice->setCurrentIndex(PluginUi::appearance(this));
+	appearanceLabel->setBuddy(appearanceChoice);
+	appearanceRow->addWidget(appearanceLabel);
+	appearanceRow->addStretch();
+	appearanceRow->addWidget(appearanceChoice);
+	layout->addLayout(appearanceRow);
+	connect(appearanceChoice, &QComboBox::currentIndexChanged, this, [this](int mode) {
+		settings_.setValue("appearance", mode);
+		settings_.sync();
+		QWidget *root = parentWidget() ? parentWidget() : this;
+		PluginUi::apply(root, mode);
+		for (auto *dialog : root->findChildren<QDialog *>()) PluginUi::apply(dialog, mode);
+	});
 	auto *links = new QLabel("<a href=\"" + repository + "\">" + tr("Repository") +
 		"</a> &nbsp; · &nbsp; <a href=\"" + repository + "/issues\">" + tr("Report an issue") +
 		"</a> &nbsp; · &nbsp; <a href=\"" + repository + "/blob/main/LICENSE\">" + tr("License") + "</a>", this);
 	links->setOpenExternalLinks(true);
-	const auto linkColor = palette().color(QPalette::Window).lightness() < 128 ? "#78b7ff" : "#005ca8";
-	links->setText(QString(links->text()).replace("<a href=", QString("<a style=\"color:%1;text-decoration:none\" href=").arg(linkColor)));
+	links->setObjectName("aboutLinks");
+
 	layout->addWidget(links);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
 	layout->addWidget(buttons);
@@ -145,6 +164,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 		timer->start();
 		QTimer::singleShot(15000, this, [this] { if (automatic_->isChecked()) check(true); });
 	}
+	PluginUi::apply(this, PluginUi::appearance(this));
 }
 
 void AboutUpdates::check(bool automatic)

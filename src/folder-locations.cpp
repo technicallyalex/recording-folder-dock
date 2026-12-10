@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
 #include "dock-icons.hpp"
+#include "plugin-ui.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QFileIconProvider>
@@ -159,6 +160,7 @@ void FolderDock::editPresets()
 	auto *dialog = new QDialog(this);
 	editor_ = dialog;
 	dialog->setObjectName("presetEditor");
+	PluginUi::apply(dialog, PluginUi::appearance(this));
 	dialog->setWindowTitle(tr("Recording folder presets"));
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->resize(820, 420);
@@ -230,6 +232,7 @@ void FolderDock::editPresets()
 		const QPersistentModelIndex cell(table->model()->index(row, 2));
 		auto *picker = new QDialog(dialog);
 		picker->setObjectName("runningGamePicker");
+		PluginUi::apply(picker, PluginUi::appearance(this));
 		picker->setWindowTitle(tr("Link a running game"));
 		picker->setAttribute(Qt::WA_DeleteOnClose);
 		picker->resize(480, 180);

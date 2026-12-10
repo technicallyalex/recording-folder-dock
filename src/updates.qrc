@@ -1,4 +1,6 @@
 <RCC><qresource prefix="/updates">
 <file alias="update-windows.ps1">../scripts/update-windows.ps1</file>
 <file alias="update-linux.py">../scripts/update-linux.py</file>
+<file alias="check.svg">check.svg</file>
+<file alias="chevron.svg">chevron.svg</file>
 </qresource></RCC>
