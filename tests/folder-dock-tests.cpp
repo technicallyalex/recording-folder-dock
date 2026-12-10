@@ -1003,13 +1003,9 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *table = editor->findChild<QTableWidget *>("presetTable");
 		check(table->columnCount() == 4 && table->item(0, 3)->text() == "Battlefield 6", "filename label loads in fourth column");
-		check(editor->windowFlags().testFlag(Qt::FramelessWindowHint), "preset manager uses a single custom titlebar");
-		auto *maximize = editor->findChild<QAbstractButton *>("presetMaximize");
-		check(maximize && !maximize->accessibleName().isEmpty(), "custom maximize control has an accessible name");
-		maximize->click(); app.processEvents();
-		check(editor->isMaximized() && maximize->accessibleName().contains("Restore"), "maximize changes state and accessible action");
-		maximize->click(); app.processEvents();
-		check(!editor->isMaximized(), "restore returns preset manager to normal window");
+		check(!editor->windowFlags().testFlag(Qt::FramelessWindowHint), "preset manager uses native OBS-style window decoration");
+		check(!editor->windowFlags().testFlag(Qt::WindowContextHelpButtonHint), "preset manager omits titlebar context help like OBS dialogs");
+		check(!editor->findChild<QWidget *>("presetTitleBar"), "preset manager has no duplicate branded header");
 
 		editor->findChild<QPushButton *>("filenameSettings")->click();
 		auto *names = editor->findChild<QDialog *>("filenameEditor");
@@ -1041,13 +1037,12 @@ int main(int argc, char **argv)
 		editor = dock.findChild<QDialog *>("presetEditor");
 		check(editor != nullptr, "preset manager reopens after save");
 		editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->setText("Unsaved edit");
-		check(editor->findChild<QAbstractButton *>("presetWindowClose") != nullptr, "reopened preset manager retains close control");
-		editor->findChild<QAbstractButton *>("presetWindowClose")->click();
-		check(!editor->isVisible(), "custom close dismisses preset manager");
+		editor->close();
+		check(!editor->isVisible(), "native close dismisses preset manager");
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		editor = dock.findChild<QDialog *>("presetEditor");
-		check(editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->text() == "Renamed game", "custom close discards unsaved preset edits");
+		check(editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->text() == "Renamed game", "native close discards unsaved preset edits");
 		editor->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 

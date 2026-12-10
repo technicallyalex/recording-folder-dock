@@ -5,7 +5,6 @@
 #include "filename-prefix.hpp"
 #include "preset-cell-delegate.hpp"
 #include "preset-table.hpp"
-#include "preset-dialog.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QFileIconProvider>
@@ -169,7 +168,8 @@ void FolderDock::editPresets()
 {
 	if (editor_ || picker_ || operation_ != Operation::Idle)
 		return;
-	auto *dialog = new PresetDialog(this);
+	auto *dialog = new QDialog(this);
+	dialog->setWindowFlags(dialog->windowFlags() & ~Qt::WindowContextHelpButtonHint);
 	editor_ = dialog;
 	dialog->setObjectName("presetEditor");
 	PluginUi::apply(dialog, PluginUi::appearance(this));
@@ -177,7 +177,7 @@ void FolderDock::editPresets()
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->resize(960, 420);
 	dialog->setMinimumSize(720, 360);
-	auto *layout = new QVBoxLayout(dialog->body());
+	auto *layout = new QVBoxLayout(dialog);
 	layout->setContentsMargins(16, 16, 16, 16);
 	layout->setSpacing(12);
 	auto *management = new QHBoxLayout;

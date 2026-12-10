@@ -167,8 +167,6 @@ QLabel#productName { font-size: 17pt; }
 QLabel#sectionHeading { font-size: 15pt; font-weight: 600; }
 QLabel#updateStatus { font-size: 12pt; font-weight: 600; }
 QLabel#productLogo { background: transparent; }
-QFrame#presetTitleBar { background: %5; border: none; border-bottom: 1px solid %4; }
-QLabel#presetWindowTitle { font-weight: 600; background: transparent; }
 QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 7px; }
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
