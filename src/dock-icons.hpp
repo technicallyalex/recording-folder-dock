@@ -7,7 +7,7 @@
 #include <QPalette>
 
 namespace DockIcons {
-enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo };
+enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo, Confirmed };
 class Engine final : public QIconEngine {
 public:
 	explicit Engine(Kind kind) : kind_(kind) {}
@@ -22,9 +22,9 @@ public:
 		const auto palette = QApplication::palette();
 		QColor color = palette.color(mode == QIcon::Disabled ? QPalette::Disabled : QPalette::Active,
 					     QPalette::ButtonText);
-		if (kind_ == Check || kind_ == Cross) {
+		if (kind_ == Check || kind_ == Confirmed || kind_ == Cross) {
 			const bool dark = palette.color(QPalette::Window).lightness() < 128;
-			color = kind_ == Check ? QColor(dark ? "#4ed17c" : "#16733a")
+			color = (kind_ == Check || kind_ == Confirmed) ? QColor(dark ? "#4ed17c" : "#16733a")
 					       : QColor(dark ? "#ff8e8e" : "#a01924");
 		}
 		p->setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -95,6 +95,10 @@ public:
 			path({{9, 9}, {9, 15}});
 			p->drawEllipse(QPointF(16, 10), .7, .7);
 			p->drawEllipse(QPointF(19, 13), .7, .7);
+			break;
+		case Confirmed:
+			p->drawEllipse(QPointF(12, 12), 9, 9);
+			path({{7, 12}, {11, 16}, {17, 8}});
 			break;
 		case Check:
 			path({{4, 13}, {10, 19}, {21, 5}});

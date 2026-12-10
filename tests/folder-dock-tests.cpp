@@ -647,12 +647,13 @@ int main(int argc, char **argv)
 			check(textHeight <= button->height() - 8, "switch label fits after live resize");
 		}
 		dock.resize(240, 180);
-		QApplication::processEvents();
+		for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
 		auto *scroll = dock.findChild<QScrollArea *>("dockScrollArea");
-		check(scroll->verticalScrollBar()->maximum() > 0, "short dock scrolls instead of clipping controls");
+		check(dock.width() >= 260 && dock.height() >= 300, "dock rejects unusably small dimensions");
+		check(scroll->verticalScrollBar()->maximum() == 0, "normal dock minimum size exposes every main control");
 		scroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
 		QApplication::processEvents();
-		check(scroll->verticalScrollBar()->value() > 0, "short dock keeps footer reachable");
+		check(scroll->viewport()->rect().contains(dock.findChild<QPushButton *>("aboutUpdatesButton")->mapTo(scroll->viewport(), dock.findChild<QPushButton *>("aboutUpdatesButton")->rect().center())), "minimum-size dock keeps footer reachable");
 		dock.resize(300, 700);
 		for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
 		auto geometrySnapshot = [&dock] {

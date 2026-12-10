@@ -16,6 +16,31 @@
 #include <QResizeEvent>
 
 namespace PluginUi {
+class DockMinimum final : public QObject {
+public:
+	DockMinimum(QWidget *dock, QWidget *content) : QObject(content), dock_(dock), content_(content)
+	{
+		content->installEventFilter(this);
+	}
+protected:
+	bool eventFilter(QObject *, QEvent *event) override
+	{
+		if ((event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize || event->type() == QEvent::FontChange) && !queued_) {
+			queued_ = true;
+			QTimer::singleShot(0, this, [this] {
+				queued_ = false;
+				auto *layout = content_->layout();
+				const int needed = qMax(layout->minimumSize().height(), layout->totalHeightForWidth(dock_->width()));
+				const int minimum = qMax(300, needed);
+				if (dock_->minimumHeight() != minimum) dock_->setMinimumHeight(minimum);
+			});
+		}
+		return false;
+	}
+private:
+	QWidget *dock_, *content_;
+	bool queued_ = false;
+};
 class ScrollContent final : public QWidget {
 public:
 	QSize minimumSizeHint() const override { return QSize(0, QWidget::minimumSizeHint().height()); }
@@ -93,15 +118,15 @@ inline void apply(QWidget *root, int mode)
 	root->setPalette(palette);
 	root->setAutoFillBackground(true);
 	QString sheet = QString(R"(
-QWidget { background-color: %2; color: %1; font-family: "Segoe UI", "Noto Sans", sans-serif; font-size: 11pt; }
+QWidget { background-color: %2; color: %1;  }
 QDialog { background: %2; }
 QLabel { background: transparent; border: none; padding: 0; }
 QLabel#productName { font-size: 17pt; }
-QLabel#fieldLabel { font-size: 11pt; }
+
 QLabel#sectionHeading { font-size: 15pt; font-weight: 600; }
 QLabel#updateStatus { font-size: 12pt; font-weight: 600; }
 QLabel#productLogo { background: #e2e4e9; border-radius: 6px; }
-QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); color: %1; border: 1px solid %4; border-radius: 4px; padding: 5px 8px; }
+QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 7px; }
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
 QPushButton:focus { border: 1px solid #7fa7ff; }
@@ -113,7 +138,7 @@ QPushButton#aboutUpdatesButton:hover { background: %3; }
 QPushButton#presets, QPushButton#recents { text-align: left; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
 QPushButton#brandButton { background: #e2e4e9; border: none; padding: 0; }
-QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 5px; selection-background-color: #2856cf; selection-color: white; }
+QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
 QComboBox::drop-down { border: none; width: 24px; }
 QMenu, QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; padding: 4px; selection-background-color: #2856cf; selection-color: white; }
@@ -182,15 +207,15 @@ public:
 		policy.setHeightForWidth(true);
 		setSizePolicy(policy);
 		setCursor(Qt::PointingHandCursor);
-		setMinimumHeight(44);
+		setMinimumHeight(32);
 	}
-	QSize sizeHint() const override { return QSize(280, qMax(44, fontMetrics().height() * 2 + 12)); }
-	QSize minimumSizeHint() const override { return QSize(180, 44); }
+	QSize sizeHint() const override { return QSize(280, qMax(32, fontMetrics().height() * 2 + 6)); }
+	QSize minimumSizeHint() const override { return QSize(180, 32); }
 	bool hasHeightForWidth() const override { return true; }
 	int heightForWidth(int width) const override
 	{
-		return qMax(44, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000),
-			Qt::TextWordWrap, text()).height() + 12);
+		return qMax(32, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000),
+			Qt::TextWordWrap, text()).height() + 8);
 	}
 protected:
 	void resizeEvent(QResizeEvent *event) override

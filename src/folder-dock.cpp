@@ -103,8 +103,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	lifetime_.start();
 	healthPool_.setMaxThreadCount(1);
 	gamePool_.setMaxThreadCount(1);
-	setMinimumWidth(240);
-	setMinimumHeight(120);
+	setMinimumWidth(260);
+	setMinimumHeight(300);
 	folderWatcher_ = new QFileSystemWatcher(this);
 	connect(folderWatcher_, &QFileSystemWatcher::directoryChanged, this, [this] { nextHealthCheck_ = 0; refresh(); });
 	auto *outer = new QVBoxLayout(this);
@@ -120,8 +120,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	scroll->setWidget(content);
 	outer->addWidget(scroll);
 	auto *layout = new QVBoxLayout(content);
-	layout->setContentsMargins(10, 10, 10, 8);
-	layout->setSpacing(6);
+	layout->setContentsMargins(6, 6, 6, 6);
+	layout->setSpacing(4);
 	path_ = new QLineEdit(this);
 	path_->setObjectName("recordingFolderPath");
 	path_->setReadOnly(true);
@@ -144,6 +144,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	buttons->addWidget(open_);
 	layout->addLayout(buttons);
 	new PluginUi::ResponsiveActions(content, buttons, choose_, open_);
+	new PluginUi::DockMinimum(this, content);
 	presets_ = new PluginUi::MenuField(tr("Select a preset"), this, Qt::ElideRight);
 	presets_->setObjectName("presets");
 	presets_->setAccessibleName(tr("Presets"));
@@ -167,7 +168,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	auto *locationsRow = new QHBoxLayout;
 	locationsRow->addWidget(presets_, 1);
 	locationsRow->addWidget(editPresets_);
-	layout->addSpacing(4);
+	layout->addSpacing(2);
 	auto *presetLabel = new QLabel(tr("Presets"), this);
 	presetLabel->setObjectName("fieldLabel");
 	presetLabel->setBuddy(presets_);
@@ -179,7 +180,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	recentsLabel->setBuddy(recents_);
 	layout->addWidget(recentsLabel);
 	layout->addWidget(recents_);
-	layout->addSpacing(8);
+	layout->addSpacing(4);
 	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
@@ -297,7 +298,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	brand->setIconSize(QSize(28, 28));
 	brand->setAccessibleName(tr("About Recording Folder Dock"));
 	brand->setToolTip(tr("About & Updates"));
-	brand->setFixedSize(36, 36);
+	brand->setFixedSize(32, 32);
 
 	footer->addWidget(brand);
 	footer->addStretch();
@@ -403,7 +404,7 @@ void FolderDock::refresh()
 	const bool accessible = !checking && health_.accessible;
 	folderAccess_->setProperty("available", accessible);
 	folderAccess_->setProperty("checking", checking);
-	const auto glyph = checking ? DockIcons::Pending : (accessible ? DockIcons::Check : DockIcons::Cross);
+	const auto glyph = checking ? DockIcons::Pending : (accessible ? DockIcons::Confirmed : DockIcons::Cross);
 	folderAccess_->setPixmap(DockIcons::icon(glyph).pixmap(QSize(20, 20), devicePixelRatioF()));
 	const QString accessDescription = checking ? tr("Checking folder…")
 						   : (accessible ? tr("Folder available (read/write access reported).")

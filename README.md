@@ -59,7 +59,7 @@ Detection polls locally about every two seconds. It saves only your chosen execu
 
 The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
 
-Resize the dock freely from 240 logical pixels wide. Labels wrap, long destinations shorten visually while retaining full-path tooltips, and folder actions stack when needed. Short docks scroll vertically so every control remains reachable; horizontal scrolling is avoided.
+The dock follows OBS’s native font and compact spacing while retaining custom switches. Minimum width is 260 logical pixels; minimum height is at least 300 and grows with the content/font size, keeping the controls useful. Long destinations shorten visually with full-path tooltips. A circled green check confirms directory access (not free space).
 
 Open **About & Updates** at the bottom of the dock for the installed version, release notes, repository, issue reporting and license. Automatic stable-release checks run at most once a day and can be disabled. They contact GitHub; no recording paths or game links are sent.
 
