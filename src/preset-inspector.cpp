@@ -143,12 +143,13 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	filenameOptions_ = new QWidget(content);
 	auto *filenameRow = new QHBoxLayout(filenameOptions_);
 	filenameRow->setContentsMargins(0, 0, 0, 0);
-	filenameRow->setSpacing(8);
+	filenameRow->setSpacing(6);
+	sections_[3]->removeWidget(fields_[3]);
+	filenameRow->addWidget(fields_[3], 1);
 	filenames_ = new PluginUi::StableButton(tr("Recording filename options…"), filenameOptions_);
 	filenames_->setObjectName("filenameSettings");
-	filenames_->setToolTip(tr("Choose whether to add preset labels or executable names before OBS’s filename. These options apply to all recordings; the label above belongs to this preset."));
+	filenames_->setToolTip(tr("Choose whether to add preset labels or executable names before OBS’s filename. These options apply to all recordings; filename labels are specific to each preset."));
 	filenameRow->addWidget(filenames_);
-	filenameRow->addStretch();
 	sections_[3]->addWidget(filenameOptions_);
 	form->addStretch();
 	scroll_->setWidget(content);
@@ -253,6 +254,7 @@ void PresetInspector::refreshFields()
 			fields_[column]->setCursorPosition(0);
 		}
 		fields_[column]->setEnabled(selected);
+		if (column == 3) fields_[column]->setVisible(selected);
 		if (column != 3) fields_[column]->setToolTip(text);
 	}
 	heading_->setText(selected ? tr("Editing: %1").arg(fields_[0]->text().isEmpty() ? tr("New preset") : fields_[0]->text()) : QString());
