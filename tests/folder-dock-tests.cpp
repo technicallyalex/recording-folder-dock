@@ -20,6 +20,8 @@
 #include <QTemporaryDir>
 #include <QToolTip>
 #include <QKeyEvent>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <cstdio>
 #include <cstdlib>
 
@@ -634,6 +636,23 @@ int main(int argc, char **argv)
 		      "enabling automatic switching without links explains setup");
 		button->setChecked(false);
 		check(help->isHidden(), "turning automatic switching off hides setup instructions");
+		dock.show();
+		for (const QSize size : {QSize(240, 180), QSize(300, 650), QSize(600, 450), QSize(240, 300)}) {
+			dock.resize(size);
+			for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+			auto *scroll = dock.findChild<QScrollArea *>("dockScrollArea");
+			check(scroll->horizontalScrollBar()->maximum() == 0, "dock never requires horizontal scrolling");
+			const auto textHeight = button->fontMetrics().boundingRect(QRect(0, 0, button->width() - 84, 1000), Qt::TextWordWrap, button->text()).height();
+			check(textHeight <= button->height() - 8, "switch label fits after live resize");
+		}
+		dock.resize(240, 180);
+		QApplication::processEvents();
+		auto *scroll = dock.findChild<QScrollArea *>("dockScrollArea");
+		check(scroll->verticalScrollBar()->maximum() > 0, "short dock scrolls instead of clipping controls");
+		scroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
+		QApplication::processEvents();
+		check(scroll->verticalScrollBar()->value() > 0, "short dock keeps footer reachable");
+
 		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
 		auto *about = dock.findChild<QDialog *>("aboutUpdates");
 		auto *appearance = about->findChild<QComboBox *>("appearanceChoice");

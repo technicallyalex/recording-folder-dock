@@ -10,6 +10,7 @@
 #include <util/config-file.h>
 #include <QApplication>
 #include <QFrame>
+#include <QScrollArea>
 #include <QMenu>
 #include <QDesktopServices>
 #include <QDir>
@@ -36,8 +37,12 @@ public:
 		  full_(full),
 		  compact_(compact)
 	{
+		setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
 		setAccessibleName(full);
 		setToolTip(full);
+	}
+	void setLabels(const QString &full, const QString &compact) {
+		full_ = full; compact_ = compact; setText(full); updateGeometry();
 	}
 	QSize minimumSizeHint() const override
 	{
@@ -98,10 +103,23 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	lifetime_.start();
 	healthPool_.setMaxThreadCount(1);
 	gamePool_.setMaxThreadCount(1);
-	setMinimumWidth(250);
+	setMinimumWidth(240);
+	setMinimumHeight(120);
 	folderWatcher_ = new QFileSystemWatcher(this);
 	connect(folderWatcher_, &QFileSystemWatcher::directoryChanged, this, [this] { nextHealthCheck_ = 0; refresh(); });
-	auto *layout = new QVBoxLayout(this);
+	auto *outer = new QVBoxLayout(this);
+	outer->setContentsMargins(0, 0, 0, 0);
+	auto *scroll = new QScrollArea(this);
+	scroll->setObjectName("dockScrollArea");
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+	auto *content = new PluginUi::ScrollContent;
+	content->setObjectName("dockContent");
+	scroll->setWidget(content);
+	outer->addWidget(scroll);
+	auto *layout = new QVBoxLayout(content);
 	layout->setContentsMargins(14, 14, 14, 10);
 	layout->setSpacing(10);
 	path_ = new QLineEdit(this);
@@ -125,6 +143,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	buttons->addWidget(choose_);
 	buttons->addWidget(open_);
 	layout->addLayout(buttons);
+	new PluginUi::ResponsiveActions(content, buttons, choose_, open_);
 	presets_ = new PluginUi::MenuField(tr("Select a preset"), this, Qt::ElideRight);
 	presets_->setObjectName("presets");
 	presets_->setAccessibleName(tr("Presets"));
@@ -259,13 +278,13 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 			obs_frontend_recording_active() || obs_frontend_replay_buffer_active() ||
 			obs_frontend_streaming_active() || obs_frontend_virtualcam_active();
 	});
-	auto *aboutButton = new QPushButton(tr("About && Updates"), this);
+	auto *aboutButton = new FolderActionButton(tr("About && Updates"), tr("About"), this);
 	aboutButton->setObjectName("aboutUpdatesButton");
 	aboutButton->setAccessibleName(tr("About & Updates"));
 	aboutButton->setFlat(true);
 
 	about->updateAvailable = [aboutButton](bool available) {
-		aboutButton->setText(available ? tr("Update available") : tr("About && Updates"));
+		aboutButton->setLabels(available ? tr("Update available") : tr("About && Updates"), available ? tr("Update") : tr("About"));
 	};
 	auto *footerLine = new QFrame(this);
 	footerLine->setFrameShape(QFrame::HLine);

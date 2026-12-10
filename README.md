@@ -59,6 +59,8 @@ Detection polls locally about every two seconds. It saves only your chosen execu
 
 The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
 
+Resize the dock freely from 240 logical pixels wide. Labels wrap, long destinations shorten visually while retaining full-path tooltips, and folder actions stack when needed. Short docks scroll vertically so every control remains reachable; horizontal scrolling is avoided.
+
 Open **About & Updates** at the bottom of the dock for the installed version, release notes, repository, issue reporting and license. Automatic stable-release checks run at most once a day and can be disabled. They contact GitHub; no recording paths or game links are sent.
 
 **Update and restart OBS** downloads the matching package and verifies its SHA-256 digest before requesting a normal OBS shutdown. Recording, streaming, replay, virtual camera and folder changes must finish first; the updater does not stop them. Windows may ask for administrator approval to install. The external helper preserves the previous installation and reopens OBS when enabled. Canceling OBS shutdown cancels installation after a three-minute wait. Native Linux requires `python3` (3.12+) and uses the per-user installer. Flatpak updates stay in the software manager/Flatpak workflow.

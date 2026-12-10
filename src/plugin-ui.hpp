@@ -12,8 +12,39 @@
 #include <QTimer>
 #include <QStylePainter>
 #include <QStyleOptionButton>
+#include <QBoxLayout>
+#include <QResizeEvent>
 
 namespace PluginUi {
+class ScrollContent final : public QWidget {
+public:
+	QSize minimumSizeHint() const override { return QSize(0, QWidget::minimumSizeHint().height()); }
+};
+
+class ResponsiveActions final : public QObject {
+public:
+	ResponsiveActions(QWidget *content, QBoxLayout *layout, QWidget *first, QWidget *second)
+		: QObject(content), layout_(layout), first_(first), second_(second)
+	{
+		content->installEventFilter(this);
+	}
+protected:
+	bool eventFilter(QObject *object, QEvent *event) override
+	{
+		if (event->type() == QEvent::Resize || event->type() == QEvent::LayoutRequest) {
+			auto *content = static_cast<QWidget *>(object);
+			const auto margins = content->layout()->contentsMargins();
+			const int available = content->width() - margins.left() - margins.right();
+			const int required = first_->minimumSizeHint().width() + second_->minimumSizeHint().width() + layout_->spacing();
+			const auto direction = available < required ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
+			if (layout_->direction() != direction) layout_->setDirection(direction);
+		}
+		return false;
+	}
+private:
+	QBoxLayout *layout_;
+	QWidget *first_, *second_;
+};
 class MenuField final : public QPushButton {
 public:
 	MenuField(const QString &text, QWidget *parent, Qt::TextElideMode mode)
@@ -147,12 +178,36 @@ public:
 	{
 		setCheckable(true);
 		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		auto policy = sizePolicy();
+		policy.setHeightForWidth(true);
+		setSizePolicy(policy);
 		setCursor(Qt::PointingHandCursor);
 		setMinimumHeight(50);
 	}
 	QSize sizeHint() const override { return QSize(280, qMax(50, fontMetrics().height() * 2 + 16)); }
-	QSize minimumSizeHint() const override { return QSize(210, sizeHint().height()); }
+	QSize minimumSizeHint() const override { return QSize(180, 50); }
+	bool hasHeightForWidth() const override { return true; }
+	int heightForWidth(int width) const override
+	{
+		return qMax(50, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000),
+			Qt::TextWordWrap, text()).height() + 16);
+	}
 protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		QPushButton::resizeEvent(event);
+		const int needed = heightForWidth(width());
+		if (minimumHeight() != needed) setMinimumHeight(needed);
+	}
+	void changeEvent(QEvent *event) override
+	{
+		QPushButton::changeEvent(event);
+		if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange)
+			QTimer::singleShot(0, this, [this] {
+				const int needed = heightForWidth(width());
+				if (minimumHeight() != needed) setMinimumHeight(needed);
+			});
+	}
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);

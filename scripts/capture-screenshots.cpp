@@ -22,6 +22,8 @@
 #include <QAbstractItemView>
 #include <QTemporaryDir>
 #include <QToolTip>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <cstdio>
 
 namespace {
@@ -163,7 +165,7 @@ int main(int argc, char **argv)
 				       {"AnotherGame.exe", false}},
 				      true};
 	  });
-	  dock.resize(520, 255);
+	  dock.resize(360, 620);
 	  dock.show();
 	  QApplication::processEvents();
 	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
@@ -184,8 +186,15 @@ int main(int argc, char **argv)
 	  about->preview({{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
 	  about->hide();
 	  const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
-	  dock.resize(captureWidth > 0 ? captureWidth : 300, 280);
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 580);
 	  capture(&dock, "dock-compact");
+	  dock.resize(240, 180);
+	  capture(&dock, "dock-short");
+	  auto *dockScroll = dock.findChild<QScrollArea *>("dockScrollArea");
+	  dockScroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
+	  capture(&dock, "dock-short-footer");
+	  dock.resize(captureWidth > 0 ? captureWidth : 300, 580);
+	  dockScroll->verticalScrollBar()->setValue(0);
 	  for (const auto &name : {"autoGamePreset", "automaticFolderChange"}) {
 		  auto *button = dock.findChild<QPushButton *>(name);
 		  QToolTip::showText(button->mapToGlobal(QPoint(0, 0)), button->toolTip(), button);
@@ -196,15 +205,15 @@ int main(int argc, char **argv)
 	  QToolTip::hideText();
 	  std::printf("Compact dock actual width: %d; minimum hint: %d\n", dock.width(),
 		      dock.minimumSizeHint().width());
-	  dock.resize(520, 255);
+	  dock.resize(360, 620);
 	  auto *notice = dock.findChild<QWidget *>("dockNotice");
 	  dock.findChild<QLabel *>("dockNoticeText")
 		  ->setText("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
 	  notice->show();
-	  dock.resize(520, 350);
+	  dock.resize(520, 650);
 	  capture(&dock, "dock-error");
 	  notice->hide();
-	  dock.resize(520, 255);
+	  dock.resize(360, 620);
 	  auto *recent = dock.findChild<QPushButton *>("recents")->menu();
 	  QMetaObject::invokeMethod(recent, "aboutToShow");
 	  recent->ensurePolished();
