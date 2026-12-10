@@ -57,7 +57,7 @@ Detection polls locally about every two seconds. It saves only your chosen execu
 
 ## Recording filenames
 
-Open **Presets (+) → Filename settings…** to enable filename prefixes. Both options are off by default.
+Open **Presets (+) → Recording filename options…** to enable filename prefixes. Both options are off by default.
 
 - **Add preset filename label** uses the active destination preset’s **Filename label**. This is separate from its display name. For example: `Battlefield 6_2026-12-10 20-43-12.mkv`.
 - **Use executable name as fallback** applies when no preset label is available (or preset naming is off). On Windows it uses the foreground application’s executable name without `.exe`, for example `bf6_2026-12-10 20-43-12.mkv`. It does not identify games or translate executable names. Start the game before recording; the most recently observed application is retained while it runs. OBS and common desktop/launcher processes are excluded. On native Linux, fallback requires an unambiguous linked game; unlinked game detection is unavailable. Flatpak supports preset labels only.
@@ -66,7 +66,7 @@ With no available name, OBS’s original filename is used. The preview uses an e
 
 ## About & updates
 
-The preset manager uses a left-hand preset list and a right-hand editor, with inline folder/game controls and a **Clear** action for game links. Global **Filename settings…** remains separate from per-preset filename labels. The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
+The preset manager uses a left-hand preset list and a right-hand editor, with inline folder/game controls and a **Clear** action for game links. Global **Recording filename options…** remains separate from per-preset filename labels. The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
 
 The dock follows OBS’s native font and compact spacing while retaining custom switches. Minimum width is 260 logical pixels; minimum height is at least 300 and grows with the content/font size, keeping the controls useful. Long destinations shorten visually with full-path tooltips. A circled green check confirms directory access (not free space).
 

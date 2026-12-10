@@ -207,19 +207,10 @@ void FolderDock::editPresets()
 	auto *browse = inspector->browseButton();
 	auto *linkGame = inspector->linkButton();
 	linkGame->setToolTip(tr("Link the game executable, not its launcher. You can also type the executable filename directly."));
-	auto *tools = new QHBoxLayout;
-	tools->addStretch();
-	auto *filenames = new PluginUi::StableButton(tr("Filename settings…"), dialog);
-	filenames->setObjectName("filenameSettings");
-	filenames->setProperty("presetQuietAction", true);
-	filenames->setToolTip(tr("Global filename options. The preview uses the selected preset’s draft label; Save in the preset manager applies label edits."));
-	tools->addWidget(filenames);
+	auto *filenames = inspector->filenameButton();
 	connect(filenames, &QPushButton::clicked, this, &FolderDock::editFilenames);
-	auto *toolbar = new QHBoxLayout;
-	toolbar->setSpacing(6);
-	toolbar->addLayout(management);
-	toolbar->addLayout(tools, 1);
-	layout->addLayout(toolbar);
+	management->addStretch();
+	layout->addLayout(management);
 	connect(linkGame, &QPushButton::clicked, dialog, [this, dialog, inspector] {
 		const int row = inspector->currentRow();
 		if (row < 0)

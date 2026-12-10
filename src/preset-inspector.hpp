@@ -34,6 +34,7 @@ public:
 	QListView *listView() const { return list_; }
 	QPushButton *browseButton() const { return browse_; }
 	QPushButton *linkButton() const { return link_; }
+	QPushButton *filenameButton() const { return filenames_; }
 	QLabel *errorLabel() const { return error_; }
 	void showValidation(int field, const QString &message);
 	QByteArray splitterState() const;
@@ -56,6 +57,9 @@ private:
 	QPushButton *browse_;
 	QPushButton *link_;
 	QPushButton *clear_;
+	QPushButton *filenames_;
+	QWidget *filenameOptions_;
+	QVBoxLayout *emptyLayout_;
 	QVBoxLayout *outer_;
 	std::array<QLineEdit *, 4> fields_{};
 	std::array<QVBoxLayout *, 4> sections_{};

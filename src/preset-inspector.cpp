@@ -139,14 +139,31 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	fields_[1]->setPlaceholderText(tr("Full recording folder path"));
 	fields_[2]->setPlaceholderText(tr("No game linked"));
 	fields_[3]->setPlaceholderText(tr("No filename label"));
-	fields_[3]->setToolTip(tr("Optional name added before OBS’s filename when enabled in Filename settings."));
+	fields_[3]->setToolTip(tr("Optional name added before OBS’s filename when enabled in Recording filename options."));
+	filenameOptions_ = new QWidget(content);
+	auto *filenameRow = new QHBoxLayout(filenameOptions_);
+	filenameRow->setContentsMargins(0, 0, 0, 0);
+	filenameRow->setSpacing(8);
+	filenames_ = new PluginUi::StableButton(tr("Recording filename options…"), filenameOptions_);
+	filenames_->setObjectName("filenameSettings");
+	filenames_->setProperty("presetQuietAction", true);
+	filenames_->setToolTip(tr("Choose whether to add preset labels or executable names before OBS’s filename. These options apply to all recordings; the label above belongs to this preset."));
+	filenameRow->addWidget(filenames_);
+	filenameRow->addStretch();
+	filenameRow->addWidget(new QLabel(tr("All recordings"), filenameOptions_));
+	sections_[3]->addWidget(filenameOptions_);
 	form->addStretch();
 	scroll_->setWidget(content);
 	details_->addWidget(scroll_);
-	auto *emptyDetails = new QLabel(tr("Add a preset to configure its recording folder."), details_);
-	emptyDetails->setObjectName("presetEmptyState");
-	emptyDetails->setAlignment(Qt::AlignCenter);
-	emptyDetails->setWordWrap(true);
+	auto *emptyDetails = new QWidget(details_);
+	emptyLayout_ = new QVBoxLayout(emptyDetails);
+	emptyLayout_->addStretch();
+	auto *emptyHint = new QLabel(tr("Add a preset to configure its recording folder."), emptyDetails);
+	emptyHint->setObjectName("presetEmptyState");
+	emptyHint->setAlignment(Qt::AlignCenter);
+	emptyHint->setWordWrap(true);
+	emptyLayout_->addWidget(emptyHint);
+	emptyLayout_->addStretch();
 	details_->addWidget(emptyDetails);
 	error_ = new QLabel(this);
 	error_->setObjectName("presetError");
@@ -184,6 +201,7 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	QWidget::setTabOrder(fields_[2], link_);
 	QWidget::setTabOrder(link_, clear_);
 	QWidget::setTabOrder(clear_, fields_[3]);
+	QWidget::setTabOrder(fields_[3], filenames_);
 	refreshFields();
 }
 
@@ -224,6 +242,11 @@ void PresetInspector::refreshFields()
 	displayedPreset_ = selectedIndex;
 	listStack_->setCurrentIndex(rowCount() ? 0 : 1);
 	details_->setCurrentIndex(selected ? 0 : 1);
+	if (changedPreset || !filenameOptions_->isVisible()) {
+		if (selected) sections_[3]->addWidget(filenameOptions_);
+		else emptyLayout_->addWidget(filenameOptions_);
+		filenameOptions_->show();
+	}
 	for (int column = 0; column < 4; ++column) {
 		const QSignalBlocker block(fields_[column]);
 		const auto text = selected && item(row, column) ? item(row, column)->text() : QString();
