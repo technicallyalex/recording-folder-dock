@@ -573,8 +573,8 @@ int main(int argc, char **argv)
 	{
 		FolderDock dock(nullptr, {}, {}, true);
 		check(dock.findChild<QWidget *>("dockNotice")->isHidden(), "normal dock has no status panel");
-		check(!dock.findChild<QPushButton *>("chooseFolder")->icon().isNull(),
-		      "choose folder has an outline icon");
+		check(!dock.findChild<QPushButton *>("chooseFolder")->accessibleName().isEmpty(),
+		      "choose folder keeps an explicit accessible action name");
 		check(!dock.findChild<QPushButton *>("editPresets")->icon().isNull(),
 		      "configure presets keeps a visible plus icon");
 		dock.findChild<QPushButton *>("editPresets")->click();

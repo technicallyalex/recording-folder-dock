@@ -42,7 +42,7 @@ public:
 	QSize minimumSizeHint() const override
 	{
 		auto result = QPushButton::minimumSizeHint();
-		result.setWidth(fontMetrics().horizontalAdvance(compact_) + iconSize().width() + 28);
+		result.setWidth(fontMetrics().horizontalAdvance(compact_) + (icon().isNull() ? 0 : iconSize().width()) + 28);
 		return result;
 	}
 
@@ -53,7 +53,7 @@ protected:
 		QStyleOptionButton option;
 		initStyleOption(&option);
 		const auto content = style()->subElementRect(QStyle::SE_PushButtonContents, &option, this);
-		const int room = content.width() - iconSize().width() - 14;
+		const int room = content.width() - (icon().isNull() ? 0 : iconSize().width() + 14);
 		const auto label = fontMetrics().horizontalAdvance(full_) <= room ? full_ : compact_;
 		if (text() != label)
 			setText(label);
@@ -102,6 +102,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	folderWatcher_ = new QFileSystemWatcher(this);
 	connect(folderWatcher_, &QFileSystemWatcher::directoryChanged, this, [this] { nextHealthCheck_ = 0; refresh(); });
 	auto *layout = new QVBoxLayout(this);
+	layout->setContentsMargins(14, 14, 14, 10);
+	layout->setSpacing(10);
 	path_ = new QLineEdit(this);
 	path_->setObjectName("recordingFolderPath");
 	path_->setReadOnly(true);
@@ -117,15 +119,16 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	auto *buttons = new QHBoxLayout;
 	choose_ = new FolderActionButton(tr("Choose folder…"), tr("Choose…"), this);
 	choose_->setObjectName("chooseFolder");
-	choose_->setIcon(DockIcons::icon(DockIcons::Choose));
+
 	open_ = new FolderActionButton(tr("Open folder"), tr("Open"), this);
-	open_->setIcon(DockIcons::icon(DockIcons::Open));
+
 	buttons->addWidget(choose_);
 	buttons->addWidget(open_);
 	layout->addLayout(buttons);
-	presets_ = new QPushButton(tr("Presets"), this);
+	presets_ = new PluginUi::MenuField(tr("Select a preset"), this, Qt::ElideRight);
 	presets_->setObjectName("presets");
-	presets_->setIcon(DockIcons::icon(DockIcons::Bookmark));
+	presets_->setAccessibleName(tr("Presets"));
+	presets_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	presetMenu_ = new QMenu(presets_);
 	presets_->setMenu(presetMenu_);
 	editPresets_ = new QPushButton(this);
@@ -136,16 +139,28 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	// Let the active OBS theme include its padding in the button's size hint.
 	editPresets_->setMinimumWidth(40);
 	editPresets_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
-	recents_ = new QPushButton(tr("Recents"), this);
+	recents_ = new PluginUi::MenuField(tr("No recent folders"), this, Qt::ElideMiddle);
 	recents_->setObjectName("recents");
-	recents_->setIcon(DockIcons::icon(DockIcons::History));
+	recents_->setAccessibleName(tr("Recent folders"));
+	recents_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	recentMenu_ = new QMenu(recents_);
 	recents_->setMenu(recentMenu_);
 	auto *locationsRow = new QHBoxLayout;
 	locationsRow->addWidget(presets_, 1);
 	locationsRow->addWidget(editPresets_);
+	layout->addSpacing(8);
+	auto *presetLabel = new QLabel(tr("Presets"), this);
+	presetLabel->setObjectName("fieldLabel");
+	presetLabel->setBuddy(presets_);
+	layout->addWidget(presetLabel);
 	layout->addLayout(locationsRow);
+	layout->addSpacing(6);
+	auto *recentsLabel = new QLabel(tr("Recents"), this);
+	recentsLabel->setObjectName("fieldLabel");
+	recentsLabel->setBuddy(recents_);
+	layout->addWidget(recentsLabel);
 	layout->addWidget(recents_);
+	layout->addSpacing(18);
 	gameAuto_ = new PluginUi::SwitchButton(tr("Auto-switch preset by game"), this);
 	gameAuto_->setObjectName("autoGamePreset");
 	gameAuto_->setCheckable(true);
@@ -357,6 +372,14 @@ void FolderDock::refresh()
 			break;
 		}
 	gameSetup_->setVisible(gameAuto_->isChecked() && !hasGameLink);
+	QString presetCaption = tr("Select a preset");
+	for (const auto &preset : locations_)
+		if (normalizedFolder(preset.second) == normalizedFolder(folder)) { presetCaption = preset.first; break; }
+	presets_->setText(QString(presetCaption).replace("&", "&&"));
+	presets_->setToolTip(presetCaption);
+	const auto recentCaption = recentPaths_.isEmpty() ? tr("No recent folders") : QDir::toNativeSeparators(recentPaths_.first());
+	recents_->setText(QString(recentCaption).replace("&", "&&"));
+	recents_->setToolTip(recentCaption);
 	const bool checking = normalizedFolder(health_.path) != normalizedFolder(folder);
 	const bool accessible = !checking && health_.accessible;
 	folderAccess_->setProperty("available", accessible);

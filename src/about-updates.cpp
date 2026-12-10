@@ -58,7 +58,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 
 	auto *layout = new QVBoxLayout(this);
 	layout->setContentsMargins(24, 24, 24, 20);
-	layout->setSpacing(12);
+	layout->setSpacing(16);
 	auto *identity = new QHBoxLayout;
 	auto *logo = new QLabel(this);
 	logo->setObjectName("productLogo");
@@ -76,7 +76,10 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	identity->addWidget(name, 1);
 	layout->addLayout(identity);
 	layout->addWidget(divider(this));
-	status_ = new QLabel(tr("Updates"), this);
+	auto *updatesHeading = new QLabel(tr("Updates"), this);
+	updatesHeading->setObjectName("sectionHeading");
+	layout->addWidget(updatesHeading);
+	status_ = new QLabel(tr("Updates not checked yet"), this);
 	status_->setObjectName("updateStatus");
 	status_->setWordWrap(true);
 	status_->setTextFormat(Qt::PlainText);
@@ -85,7 +88,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	bold.setPointSizeF(qMax(10.0, bold.pointSizeF() + 1));
 	status_->setFont(bold);
 	layout->addWidget(status_);
-	detail_ = new QLabel(tr("Check for a newer release."), this);
+	detail_ = new QLabel(tr("Installed: %1").arg(RFD_VERSION), this);
 	detail_->setTextFormat(Qt::PlainText);
 	detail_->setWordWrap(true);
 	layout->addWidget(detail_);
@@ -98,6 +101,11 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	install_->hide();
 	actions->addWidget(check_);
 	actions->addWidget(install_);
+	auto *later = new QPushButton(tr("Later"), this);
+	later->setObjectName("laterUpdate");
+	later->hide();
+	connect(later, &QPushButton::clicked, this, &QDialog::hide);
+	actions->addWidget(later);
 	actions->addStretch();
 	layout->addLayout(actions);
 	automatic_ = new QCheckBox(tr("Check automatically"), this);
@@ -121,7 +129,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	auto notesPalette = notes_->palette();
 	notesPalette.setColor(QPalette::Base, darkAppearance ? QColor("#23242a") : palette().color(QPalette::Window));
 	notes_->setPalette(notesPalette);
-	notes_->setPlainText(tr("Automatic game presets, a refined preset manager and clearer recording/replay controls.\n\nCheck for updates to load published release notes."));
+	notes_->setPlainText(tr("• Switch presets when a linked game runs\n• Refined preset manager\n• More reliable replay restart"));
 	layout->addWidget(notes_, 1);
 	layout->addWidget(divider(this));
 	auto *appearanceRow = new QHBoxLayout;
@@ -148,6 +156,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 		"</a> &nbsp; · &nbsp; <a href=\"" + repository + "/blob/main/LICENSE\">" + tr("License") + "</a>", this);
 	links->setOpenExternalLinks(true);
 	links->setObjectName("aboutLinks");
+	links->setAlignment(Qt::AlignCenter);
 
 	layout->addWidget(links);
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
@@ -216,6 +225,8 @@ void AboutUpdates::render(const QJsonObject &json)
 	}
 	notes_->setPlainText(release_.notes);
 	install_->setVisible(release_.newer);
+	check_->setVisible(!release_.newer);
+	findChild<QPushButton *>("laterUpdate")->setVisible(release_.newer);
 	install_->setEnabled(release_.newer && !release_.url.isEmpty());
 	if (release_.newer) {
 		status_->setText(tr("Version %1 is available").arg(release_.version));

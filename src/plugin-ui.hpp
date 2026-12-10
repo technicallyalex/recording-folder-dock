@@ -10,19 +10,37 @@
 #include <QSettings>
 #include <QStyleOptionFocusRect>
 #include <QTimer>
+#include <QStylePainter>
+#include <QStyleOptionButton>
 
 namespace PluginUi {
+class MenuField final : public QPushButton {
+public:
+	MenuField(const QString &text, QWidget *parent, Qt::TextElideMode mode)
+		: QPushButton(text, parent), mode_(mode) {}
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QStyleOptionButton option;
+		initStyleOption(&option);
+		option.text = fontMetrics().elidedText(text(), mode_, qMax(40, width() - 40));
+		QStylePainter painter(this);
+		painter.drawControl(QStyle::CE_PushButton, option);
+	}
+private:
+	Qt::TextElideMode mode_;
+};
 inline void apply(QWidget *root, int mode)
 {
 	const bool light = mode == 2 || (mode == 0 && QApplication::palette().color(QPalette::Window).lightness() >= 128);
 	root->setProperty("rfdAppearance", mode);
 	root->setProperty("rfdLight", light);
-	const QString bg = light ? "#f4f5f7" : "#24252b";
-	const QString surface = light ? "#ffffff" : "#303239";
-	const QString raised = light ? "#e7e9ed" : "#393c44";
+	const QString bg = light ? "#f4f5f7" : "#202124";
+	const QString surface = light ? "#ffffff" : "#303236";
+	const QString raised = light ? "#e7e9ed" : "#3a3d42";
 	const QString text = light ? "#20232a" : "#f1f2f5";
 	const QString muted = light ? "#555d6c" : "#bdc1cb";
-	const QString border = light ? "#a6acb7" : "#555b68";
+	const QString border = light ? "#a6acb7" : "#565a60";
 	QPalette palette = root->palette();
 	palette.setColor(QPalette::Window, QColor(bg));
 	palette.setColor(QPalette::WindowText, QColor(text));
@@ -41,13 +59,15 @@ inline void apply(QWidget *root, int mode)
 	root->setPalette(palette);
 	root->setAutoFillBackground(true);
 	root->setStyleSheet(QString(R"(
-QWidget { background-color: %2; color: %1; font-family: "Segoe UI", "Noto Sans", sans-serif; font-size: 10pt; }
+QWidget { background-color: %2; color: %1; font-family: "Segoe UI", "Noto Sans", sans-serif; font-size: 11pt; }
 QDialog { background: %2; }
 QLabel { background: transparent; border: none; padding: 0; }
-QLabel#productName { font-size: 14pt; }
-QLabel#sectionHeading, QLabel#updateStatus { font-size: 11pt; font-weight: 600; }
+QLabel#productName { font-size: 17pt; }
+QLabel#fieldLabel { font-size: 11pt; }
+QLabel#sectionHeading { font-size: 15pt; font-weight: 600; }
+QLabel#updateStatus { font-size: 12pt; font-weight: 600; }
 QLabel#productLogo { background: #e2e4e9; border-radius: 6px; }
-QPushButton { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 7px 10px; min-height: 16px; }
+QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 %5,stop:1 %3); color: %1; border: 1px solid %4; border-radius: 4px; padding: 8px 10px; min-height: 18px; }
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
 QPushButton:focus { border: 1px solid #7fa7ff; }
@@ -56,6 +76,8 @@ QPushButton:checked, QPushButton#installUpdate { background: #2856cf; color: whi
 QPushButton#autoGamePreset, QPushButton#automaticFolderChange { min-height: 50px; padding: 0; border: none; background: transparent; }
 QPushButton#aboutUpdatesButton { background: transparent; border: none; padding: 4px; }
 QPushButton#aboutUpdatesButton:hover { background: %3; }
+QPushButton#presets, QPushButton#recents { text-align: left; padding-right: 26px; }
+QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
 QPushButton#brandButton { background: #e2e4e9; border: none; padding: 0; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 7px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
@@ -125,7 +147,7 @@ protected:
 		p.setRenderHint(QPainter::Antialiasing);
 		const bool light = palette().color(QPalette::Window).lightness() >= 128;
 		if (underMouse() && isEnabled()) {
-			p.setPen(Qt::NoPen); p.setBrush(QColor(light ? "#e7e9ed" : "#303239"));
+			p.setPen(Qt::NoPen); p.setBrush(QColor(light ? "#e7e9ed" : "#303236"));
 			p.drawRoundedRect(rect().adjusted(0, 1, -1, -1), 4, 4);
 		}
 		const int cy = height() / 2;
