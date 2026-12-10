@@ -9,7 +9,7 @@
 #include <QAbstractButton>
 
 namespace DockIcons {
-enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo, Confirmed, LogoBadge };
+enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo, Confirmed, LogoBadge, StopRecording };
 class Engine final : public QIconEngine {
 public:
 	explicit Engine(Kind kind) : kind_(kind) {}
@@ -45,6 +45,9 @@ public:
 			p->drawPath(shape);
 		};
 		switch (kind_) {
+		case StopRecording:
+			p->drawRoundedRect(QRectF(5, 5, 14, 14), 2, 2);
+			break;
 		case LogoBadge:
 			p->setPen(Qt::NoPen);
 			p->setBrush(QColor("#e2e4e9"));

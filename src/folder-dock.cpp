@@ -224,14 +224,14 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	connect(editPresets_, &QPushButton::clicked, this, &FolderDock::editPresets);
 	connect(recentMenu_, &QMenu::aboutToShow, this, &FolderDock::updateLocations);
 	connect(presetMenu_, &QMenu::aboutToShow, this, &FolderDock::updatePresetMenu);
-	automatic_ = new PluginUi::SwitchButton(tr("Stop recording / start replay"), this);
-	DockIcons::set(automatic_, DockIcons::History);
+	automatic_ = new PluginUi::SwitchButton(tr("Auto-stop recording"), this);
+	DockIcons::set(automatic_, DockIcons::StopRecording);
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
-	automatic_->setAccessibleDescription(tr("Folder changes stop recording and start replay if it is off. An active replay buffer keeps running and preserves unsaved footage. Recording does not restart."));
+	automatic_->setAccessibleDescription(tr("Stop the current recording before a manual folder change. Recording does not restart. Game-driven switches wait until recording stops. The replay buffer is never started or stopped by this plugin."));
 	automatic_->setToolTip(QStringLiteral("<qt>%1<br><br>%2</qt>")
-				       .arg(tr("Folder changes stop recording and start replay if it is off, including after canceling the folder picker.").toHtmlEscaped(),
-					    tr("An active replay buffer keeps running. Cancel leaves its destination unchanged; recording does not restart.").toHtmlEscaped()));
+		.arg(tr("Stop the current recording before a manual folder change. Recording does not restart, even if you cancel the folder picker.").toHtmlEscaped(),
+		     tr("Game-driven switches wait until recording stops. Replay keeps its current on/off state.").toHtmlEscaped()));
 	layout->addWidget(automatic_);
 	noticePanel_ = new QWidget(this);
 	noticePanel_->setObjectName("dockNotice");
@@ -260,7 +260,6 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	connect(changePoll_, &QTimer::timeout, this, [this] {
 		if (operation_ == Operation::Stopping && now() - stopStartedAt_ >= 30000) {
 			operation_ = Operation::Idle;
-			automaticChange_ = false;
 			blog(LOG_WARNING, "[recording-folder-dock] Output stop timed out");
 			if (gameChange_) {
 				gameApplied_.clear();
@@ -272,8 +271,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 		} else {
 			continueFolderChange();
 		}
-		continueReplayRestart();
-		if (operation_ != Operation::Stopping && operation_ != Operation::Restarting) changePoll_->stop();
+		if (operation_ != Operation::Stopping) changePoll_->stop();
 		refresh();
 	});
 	auto *about = new AboutUpdates(this, settingsFile, [this] {
@@ -619,8 +617,7 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing, bool ga
 	}
 	gameChange_ = gameSelection;
 	pendingFolder_ = folder;
-	automaticChange_ = automatic_->isChecked();
-	if (!automaticChange_) {
+	if (!automatic_->isChecked()) {
 		selectDestination();
 		return;
 	}
@@ -639,7 +636,6 @@ void FolderDock::continueFolderChange()
 		return;
 	if (gameChange_ && (recordingBusy_ || obs_frontend_recording_active())) {
 		operation_ = Operation::Idle;
-		automaticChange_ = false;
 		gameChange_ = false;
 		pendingFolder_.clear();
 		gameApplied_.clear();
@@ -660,7 +656,6 @@ void FolderDock::continueFolderChange()
 			gameChange_ = false;
 			gameRetryAt_ = now() + 10000;
 		}
-		automaticChange_ = false;
 		refresh();
 		return;
 	}
@@ -687,66 +682,9 @@ void FolderDock::finishSelection(const QString &folder)
 			gameApplied_.clear();
 			gameRetryAt_ = now() + 10000;
 		}
-	} else if (automaticChange_) {
-		beginReplayRestart();
 	}
-	automaticChange_ = false;
 	gameChange_ = false;
 	refresh();
-}
-
-void FolderDock::beginReplayRestart(bool defer)
-{
-	auto *config = obs_frontend_get_profile_config();
-	if (!config || shuttingDown_ || profileChanging_ || obs_frontend_replay_buffer_active()) return;
-	const auto target = destination(config);
-	if (!target.local) return;
-	operation_ = Operation::Restarting;
-	restartAttempts_ = 0;
-	restartRevision_ = profileRevision_;
-	restartFolder_ = value(config, target.section, target.key);
-	restartKey_ = QString::fromUtf8(target.key);
-	restartStartedAt_ = now();
-	changePoll_->start();
-	if (defer)
-		QTimer::singleShot(0, this, &FolderDock::continueReplayRestart);
-	else
-		continueReplayRestart();
-}
-
-void FolderDock::continueReplayRestart()
-{
-	if (operation_ != Operation::Restarting) return;
-	auto *config = obs_frontend_get_profile_config();
-	if (shuttingDown_ || profileChanging_ || restartRevision_ != profileRevision_ || !config ||
-	    QString::fromUtf8(destination(config).key) != restartKey_ ||
-	    QDir::fromNativeSeparators(value(config, destination(config).section, destination(config).key)) !=
-	    QDir::fromNativeSeparators(restartFolder_)) {
-		operation_ = Operation::Idle;
-		return;
-	}
-	if (obs_frontend_replay_buffer_active()) {
-		blog(LOG_INFO, "[recording-folder-dock] Replay restart confirmed");
-		operation_ = Operation::Idle;
-		return;
-	}
-	if ((now() - restartStartedAt_) >= 10000) {
-		operation_ = Operation::Idle;
-		// STARTING can be followed by a failed OBS start with no STOPPED event.
-		if (!obs_frontend_replay_buffer_active()) { replayBusy_ = false; replayStarting_ = false; replayStopping_ = false; }
-		blog(LOG_WARNING, "[recording-folder-dock] Replay restart timed out after %d attempts", restartAttempts_);
-		notice_ =
-			tr("Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
-		return;
-	}
-	// STARTING means OBS accepted the request. Do not duplicate an in-flight start.
-	if (replayBusy_ || replayStopping_ || recordingBusy_ || obs_frontend_recording_active()) return;
-	if (!unavailableReason().isEmpty()) return;
-	if (restartAttempts_ < 3 && (now() - restartStartedAt_) >= restartAttempts_ * 1500) {
-		++restartAttempts_;
-		blog(LOG_INFO, "[recording-folder-dock] Replay restart attempt %d", restartAttempts_);
-		obs_frontend_replay_buffer_start();
-	}
 }
 
 void FolderDock::openPicker()
@@ -780,18 +718,6 @@ void FolderDock::openPicker()
 		const auto selected = dialog->selectedFiles();
 		if (!selected.isEmpty())
 			finishSelection(selected.first());
-	});
-	connect(dialog, &QFileDialog::rejected, this, [this, revision, target, original] {
-		const bool resume = automaticChange_;
-		automaticChange_ = false;
-		auto *config = obs_frontend_get_profile_config();
-		if (!resume || shuttingDown_ || profileChanging_ || revision != profileRevision_ || !config) return;
-		const auto current = destination(config);
-		if (QString::fromUtf8(current.key) != QString::fromUtf8(target.key) ||
-		    value(config, current.section, current.key) != original) return;
-		// Let the native dialog finish closing before requesting output startup.
-		beginReplayRestart(true);
-		refresh();
 	});
 	connect(dialog, &QObject::destroyed, this, [this] {
 		if (operation_ == Operation::Choosing) operation_ = Operation::Idle;
@@ -831,17 +757,12 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING:
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
-		if (event == OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED && dock->operation_ == Operation::Restarting) {
-			blog(LOG_INFO, "[recording-folder-dock] Replay restart confirmed");
-			dock->operation_ = Operation::Idle;
-		}
 		dock->replayStarting_ = event == OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING;
 		dock->replayStopping_ = false;
 		dock->replayBusy_ = true;
 		break;
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPING:
 		dock->replayStarting_ = false;
-		if (dock->operation_ == Operation::Restarting) dock->operation_ = Operation::Idle;
 		dock->replayStopping_ = true;
 		dock->replayBusy_ = true;
 		break;
@@ -855,7 +776,6 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		dock->fallbackExecutable_.clear();
 		if (dock->healthCancel_) dock->healthCancel_->store(true);
 		dock->operation_ = Operation::Idle;
-		dock->automaticChange_ = false;
 		dock->gameChange_ = false;
 		dock->notice_.clear();
 		dock->profileChanging_ = true;
@@ -875,7 +795,6 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 	case OBS_FRONTEND_EVENT_EXIT:
 		dock->restoreRecordingFilename();
 		dock->operation_ = Operation::Idle;
-		dock->automaticChange_ = false;
 		dock->shuttingDown_ = true;
 		if (dock->picker_)
 			dock->picker_->reject();

@@ -78,7 +78,7 @@ private:
 	void invalidateFolderHealth();
 	void acceptFolderHealth(const FolderHealth &health, unsigned long long revision);
 	qint64 now() const;
-	enum class Operation { Idle, Stopping, Choosing, Restarting };
+	enum class Operation { Idle, Stopping, Choosing };
 	Operation operation_ = Operation::Idle;
 	std::function<qint64()> clock_;
 	QElapsedTimer lifetime_;
@@ -93,8 +93,6 @@ private:
 	QHash<QString, FolderVolume> volumes_;
 	void openPicker();
 	void continueFolderChange();
-	void continueReplayRestart();
-	void beginReplayRestart(bool defer = false);
 	QString unavailableReason(bool ignoreOutputs = false) const;
 	QLineEdit *path_;
 	QFileSystemWatcher *folderWatcher_;
@@ -121,12 +119,6 @@ private:
 	QString pendingFolder_;
 	qint64 stopStartedAt_ = 0;
 	QTimer *changePoll_;
-	qint64 restartStartedAt_ = 0;
-	int restartAttempts_ = 0;
-	unsigned long long restartRevision_ = 0;
-	QString restartFolder_;
-	QString restartKey_;
-	bool automaticChange_ = false;
 	bool recordingStopping_ = false;
 	bool replayStarting_ = false;
 	bool replayStopping_ = false;

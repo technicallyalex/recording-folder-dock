@@ -290,7 +290,7 @@ int main(int argc, char **argv)
 		picker->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		QApplication::processEvents();
-		check(startReplayCalls == 1, "cancel starts inactive replay in automatic mode");
+		check(startReplayCalls == 0, "cancel leaves inactive replay off even with auto-stop enabled");
 		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()), "cancel preserves recording folder");
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
@@ -304,7 +304,7 @@ int main(int argc, char **argv)
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		check(!dock.findChild<QFileDialog *>(), "profile change cancels pending picker");
-		check(startReplayCalls == 1, "profile change does not restart replay");
+		check(startReplayCalls == 0, "profile change does not start replay");
 		automatic->setChecked(false);
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
 		check(!dock.applyFolder(temp.path(), error), "profile transition blocks changes");
@@ -400,7 +400,7 @@ int main(int argc, char **argv)
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		QApplication::processEvents();
-		check(startReplayCalls == startsBefore + 1, "preset follows automatic restart workflow");
+		check(startReplayCalls == startsBefore, "preset does not start inactive replay");
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
 		check(!dock.findChild<QFileDialog *>(), "preset bypasses picker");
@@ -415,7 +415,7 @@ int main(int argc, char **argv)
 		recoveryWait.exec();
 		recoveryPoll.stop();
 		check(QFileInfo(folder).isDir(), "watcher restores active preset without selecting it");
-		check(startReplayCalls == startsBefore + 1, "folder recovery does not start outputs");
+		check(startReplayCalls == startsBefore, "folder recovery does not start outputs");
 		check(QDir().rmdir(folder), "delete active preset during replay use");
 		replay = true;
 		dock.refresh();
@@ -460,65 +460,27 @@ int main(int argc, char **argv)
 		check(QSettings(preferences, QSettings::IniFormat).value("recentPaths").toStringList().value(0).isEmpty(), "history clearing persists");
 	}
 	{
-		qint64 testTime = 0;
-		FolderDock dock(nullptr, preferences, [&] { return testTime; }, true);
-		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		FolderDock dock(nullptr, preferences, {}, true);
+		auto *automatic = dock.findChild<QPushButton *>("automaticFolderChange");
+		check(automatic->text() == "Auto-stop recording", "toggle describes recording only");
+		check(!automatic->toolTip().contains("start replay"), "tooltip does not promise replay startup");
 		auto *presets = dock.findChild<QPushButton *>("presets")->menu();
 		QMetaObject::invokeMethod(presets, "aboutToShow");
-		auto wait = [&](int milliseconds) {
-			for (int elapsed = 0; elapsed < milliseconds; elapsed += 100) {
-				testTime += qMin(100, milliseconds - elapsed);
-				QMetaObject::invokeMethod(dock.findChild<QTimer *>("operationPoll"), "timeout");
+		const int starts = startReplayCalls, stops = stopReplayCalls;
+		for (bool autoStop : {false, true}) {
+			automatic->setChecked(autoStop);
+			for (bool active : {false, true}) {
+				replay = active;
+				event(active ? OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED : OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
+				presets->actions().first()->trigger();
 				QApplication::processEvents();
+				check(startReplayCalls == starts && stopReplayCalls == stops && replay == active,
+				      "preset preserves replay on/off state with either recording toggle setting");
+				check(dock.findChild<QPushButton *>("presets")->isEnabled(), "no replay startup wait locks the dock");
 			}
-		};
-		const int before = startReplayCalls;
-		replay = false;
-		presets->actions().first()->trigger();
-		check(startReplayCalls == before + 1, "inactive replay starts after selecting preset");
-		check(!dock.findChild<QPushButton *>("presets")->isEnabled(), "switching is locked until replay restart confirms");
-		wait(1600);
-		check(startReplayCalls == before + 2, "ignored replay start request is retried");
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING);
-		wait(1700);
-		check(startReplayCalls == before + 2, "accepted start is not duplicated while starting");
-		replay = true;
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
-		check(dock.findChild<QPushButton *>("presets")->isEnabled(), "confirmation unlocks preset controls");
-		wait(1700);
-		check(startReplayCalls == before + 2, "confirmed replay restart ends retries");
+		}
 		replay = false;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
-		presets->actions().first()->trigger();
-		const int after = startReplayCalls;
-		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
-		event(OBS_FRONTEND_EVENT_PROFILE_CHANGED);
-		wait(1700);
-		check(startReplayCalls == after, "profile change cancels outstanding replay restart");
-		presets->actions().first()->trigger();
-		const int beforeStop = startReplayCalls;
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPING);
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
-		wait(1700);
-		check(startReplayCalls == beforeStop, "user stop cancels pending restart retries");
-		const int beforeFailure = startReplayCalls;
-		presets->actions().first()->trigger();
-		wait(10500);
-		check(startReplayCalls == beforeFailure + 3, "failed replay restart attempts are bounded");
-		check(dock.findChild<QPushButton *>("presets")->isEnabled(), "restart timeout unlocks dock controls");
-		check(dock.toolTip().contains("did not restart"), "restart failure is reported");
-		auto *message = dock.findChild<QLabel *>("dockNoticeText");
-		auto *notice = dock.findChild<QWidget *>("dockNotice");
-		check(message->text().contains("Replay did not restart") && !notice->isHidden(),
-		      "restart failure is visible without hovering");
-		dock.findChild<QPushButton *>("dismissNotice")->click();
-		dock.refresh();
-		check(notice->isHidden(), "dismissed failure stays dismissed on refresh");
-		presets->actions().first()->trigger();
-		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING);
-		wait(10500);
-		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(false);
-		check(dock.applyFolder(temp.path(), error), "failed STARTING without STOPPED does not leave dock blocked");
 	}
 	{
 		FolderDock dock(nullptr, preferences, {}, true);

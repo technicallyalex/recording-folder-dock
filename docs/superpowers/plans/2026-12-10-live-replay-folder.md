@@ -13,3 +13,6 @@ User approved the live directory update approach. Keep existing recording-stop c
 
 Use a populated standard replay buffer with a visible before/after marker. Switch destinations, save, and inspect the clip for both markers and every enabled audio track. Repeat Simple/Advanced modes, AV1, cross-drive switching, an already-running replay save, cancel, and failed/inaccessible destinations. Confirm no Replay Buffer stopped/started events for a live switch. The native test suite verifies settings and calls, not encoded-footage continuity. No public release is authorized by this implementation request.
 
+
+## Recording-only control, v1.9.1
+User clarified that replay must keep its on/off state unconditionally. Removed all replay startup/retry code and simplified the persisted switch to Auto-stop recording. This supersedes the earlier inactive replay startup behavior. 419 native checks pass; compact dark/light renders reviewed. Installed with OBS closed and verified package hashes. Live encoded-footage continuity still needs verification.
