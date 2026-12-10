@@ -1,3 +1,5 @@
+<img src="media/logo.svg" width="112" alt="Recording Folder Dock logo">
+
 # Recording Folder Dock
 
 Choose your OBS recording folder from a dock. Save presets and return to recent folders without opening Output Settings.
