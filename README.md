@@ -59,7 +59,7 @@ Detection polls locally about every two seconds. It saves only your chosen execu
 
 Open **Presets (+) → Filenames…** to enable filename prefixes. Both options are off by default.
 
-- **Prepend preset filename label** uses the active destination preset’s **Filename label**. This is separate from its display name. For example: `Battlefield 6_2026-12-10 20-43-12.mkv`.
+- **Add preset filename label** uses the active destination preset’s **Filename label**. This is separate from its display name. For example: `Battlefield 6_2026-12-10 20-43-12.mkv`.
 - **Use executable name as fallback** applies when no preset label is available (or preset naming is off). On Windows it uses the foreground application’s executable name without `.exe`, for example `bf6_2026-12-10 20-43-12.mkv`. It does not identify games or translate executable names. Start the game before recording; the most recently observed application is retained while it runs. OBS and common desktop/launcher processes are excluded. On native Linux, fallback requires an unambiguous linked game; unlinked game detection is unavailable. Flatpak supports preset labels only.
 
 With no available name, OBS’s original filename is used. The preview uses an example timestamp and extension; OBS retains its filename format, container and space-handling settings. Changes apply to the next recording, including split files; existing recordings and replay filenames are unchanged. Filename labels accept up to 80 characters and cannot contain path separators, reserved filename characters, trailing dots or OBS `%` formatting tokens. If multiple presets share the current destination, no preset label is chosen automatically.

@@ -84,7 +84,7 @@ void FolderDock::editFilenames()
 	layout->setContentsMargins(16, 16, 16, 16);
 	layout->setSpacing(10);
 	new PluginUi::DockMinimum(dialog, dialog);
-	auto *preset = new PluginUi::SwitchButton(tr("Prepend preset filename label"), dialog);
+	auto *preset = new PluginUi::SwitchButton(tr("Add preset filename label"), dialog);
 	preset->setObjectName("filenamePresetToggle");
 	preset->setCheckable(true);
 	preset->setChecked(prefixPreset_);
