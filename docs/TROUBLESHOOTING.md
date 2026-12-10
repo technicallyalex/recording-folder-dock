@@ -13,7 +13,7 @@
 | Flatpak cannot access a folder | OBS's sandbox permissions | Grant OBS access to the specific destination through your Flatpak permission settings, then retry. Do not grant unrelated filesystem access. |
 | Installer reports access denied on an old `.pdb` | Whether the new DLL and `data` were installed and whether a legacy DLL remains | The debug-symbol file is not a loadable plugin. Check the new files against the extracted package. Retry cleanup from Administrator PowerShell if needed; preserve the backup. |
 
-Use **Dismiss** to hide a failure message. A different problem or another failed folder-change attempt can show a new message. Successful actions do not add status text. Preset editor **Save** saves all edits without changing the destination. **Save and use selected** saves all edits and applies the selected row; any invalid row must be fixed first.
+Use **Dismiss** to hide a failure message. A different problem or another failed folder-change attempt can show a new message. Successful actions do not add status text. Preset editor **Save** saves all edits without changing the destination. **Save and use selected** saves all edits and applies the selected preset; any invalid preset must be fixed first. Validation selects that preset and focuses the relevant field.
 
 Save any replay footage you want to keep before changing destinations in automatic mode. Stopping replay discards unsaved footage. Canceling folder selection resumes replay on the original destination, while recording stays stopped.
 

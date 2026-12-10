@@ -171,6 +171,9 @@ QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
 QPushButton:focus { border: 1px solid #7fa7ff; }
+QPushButton[presetQuietAction="true"] { background: transparent; border: 1px solid transparent; }
+QPushButton[presetQuietAction="true"]:hover { background: %5; }
+QPushButton[presetQuietAction="true"]:focus { border: 1px solid #7fa7ff; }
 QPushButton:disabled { color: %6; background: %2; }
 QPushButton#chooseFolder:disabled, QPushButton#editPresets:disabled, QPushButton#presets:disabled, QPushButton#recents:disabled { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); }
 QPushButton:checked, QPushButton#installUpdate, QPushButton#filenameSave { background: #2856cf; color: white; border-color: #6687e1; }
@@ -187,15 +190,22 @@ QComboBox::drop-down { border: none; width: 24px; }
 QMenu, QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; padding: 4px; selection-background-color: #2856cf; selection-color: white; }
 QMenu::item { padding: 7px 16px; border-radius: 3px; }
 QMenu::item:selected { background: #2856cf; color: white; }
-QTableWidget { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; gridline-color: %4; selection-background-color: #2856cf; selection-color: white; }
-QTableWidget#presetTable QScrollBar:vertical { background: %2; width: 10px; margin: 0; }
-QTableWidget#presetTable QScrollBar:horizontal { background: %2; height: 10px; margin: 0; }
-QTableWidget#presetTable QScrollBar::handle { background: %6; border-radius: 4px; }
-QTableWidget#presetTable QScrollBar::handle:vertical { min-height: 24px; }
-QTableWidget#presetTable QScrollBar::handle:horizontal { min-width: 24px; }
-QTableWidget#presetTable QScrollBar::handle:hover { background: #2856cf; }
-QTableWidget#presetTable QScrollBar::add-line, QTableWidget#presetTable QScrollBar::sub-line { width: 0; height: 0; border: none; background: transparent; }
-QTableWidget#presetTable QScrollBar::add-page, QTableWidget#presetTable QScrollBar::sub-page { background: transparent; }
+QListView#presetList { background: %3; color: %1; border: 1px solid %4; border-radius: 3px; selection-background-color: #2856cf; selection-color: white; }
+QListView#presetList::item { padding: 8px 7px; }
+QListView#presetList::item:selected { background: #2856cf; color: white; }
+QListView#presetList::item:focus { border: 1px solid #7fa7ff; }
+QLabel#presetSelectionHeading { font-weight: 600; }
+QScrollArea#presetDetailsScroll { border: none; background: %2; }
+QSplitter#presetSplitter::handle { background: transparent; width: 6px; }
+QSplitter#presetSplitter::handle:hover { background: %4; }
+QScrollBar#presetScrollBar:vertical { background: %2; width: 10px; margin: 0; }
+QScrollBar#presetScrollBar:horizontal { background: %2; height: 10px; margin: 0; }
+QScrollBar#presetScrollBar::handle { background: %6; border-radius: 4px; }
+QScrollBar#presetScrollBar::handle:vertical { min-height: 24px; }
+QScrollBar#presetScrollBar::handle:horizontal { min-width: 24px; }
+QScrollBar#presetScrollBar::handle:hover { background: #2856cf; }
+QScrollBar#presetScrollBar::add-line, QScrollBar#presetScrollBar::sub-line { width: 0; height: 0; border: none; background: transparent; }
+QScrollBar#presetScrollBar::add-page, QScrollBar#presetScrollBar::sub-page { background: transparent; }
 QHeaderView::section { background: %5; color: %1; padding: 9px 7px; border: none; border-right: 1px solid %4; border-bottom: 1px solid %4; font-weight: 600; }
 QTextBrowser#releaseNotes { background: %2; border: none; padding: 0; }
 QFrame[frameShape="4"], QFrame[frameShape="5"] { color: %4; background: %4; max-height: 1px; border: none; }

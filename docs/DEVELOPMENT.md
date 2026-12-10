@@ -61,7 +61,7 @@ Replay and stop deadlines use an injected monotonic clock in tests. The UI tests
 
 ## Screenshots
 
-Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. Captures include the compact dock, failure message and preset-validation state. PNGs are written to `media/`; OBS settings are untouched. The harness uses a demonstration theme; OBS supplies the production theme. Set `RFD_SCREENSHOT_LIGHT=1` for light fixtures or `QT_SCALE_FACTOR=1.5` / `2` for scaling checks. Set `RFD_CAPTURE_WIDTH=250` to exercise the narrowest supported dock.
+Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. Captures include the compact dock, failure message and preset-validation state. PNGs are written to `media/`; OBS settings are untouched. The harness uses a demonstration theme; OBS supplies the production theme. Set `RFD_SCREENSHOT_LIGHT=1` for light fixtures or `QT_SCALE_FACTOR=1.5` / `2` for scaling checks. Set `RFD_CAPTURE_WIDTH=250` to exercise the narrowest supported dock. Set `RFD_CAPTURE_FONT_SIZE=15` for larger-text fixtures; preset captures cover the list/inspector layout, long paths and field validation.
 
 ## Release
 

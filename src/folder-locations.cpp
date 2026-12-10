@@ -3,8 +3,7 @@
 #include "dock-icons.hpp"
 #include "plugin-ui.hpp"
 #include "filename-prefix.hpp"
-#include "preset-cell-delegate.hpp"
-#include "preset-table.hpp"
+#include "preset-inspector.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QFileIconProvider>
@@ -24,7 +23,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QTableWidget>
+#include <QListView>
 #include <QVBoxLayout>
 #include <QSaveFile>
 #include <QTemporaryDir>
@@ -34,6 +33,7 @@ void FolderDock::loadLocations()
 {
 	if (settings_) {
 		presetGeometry_ = settings_->value("presetGeometry").toByteArray();
+		presetSplitter_ = settings_->value("presetSplitter").toByteArray();
 		QSignalBlocker block(automatic_);
 		automatic_->setChecked(settings_->value("autoStop", false).toBool());
 		QSignalBlocker gameBlock(gameAuto_);
@@ -83,6 +83,7 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 		settings.setValue("filenamePreset", prefixPreset_);
 		settings.setValue("filenameFallback", prefixFallback_);
 		settings.setValue("presetGeometry", presetGeometry_);
+		settings.setValue("presetSplitter", presetSplitter_);
 		settings.setValue("recentPaths", recentPaths_);
 		settings.beginWriteArray("presets", static_cast<int>(entries.size()));
 		for (int index = 0; index < entries.size(); ++index) {
@@ -177,105 +178,53 @@ void FolderDock::editPresets()
 	PluginUi::apply(dialog, PluginUi::appearance(this));
 	dialog->setWindowTitle(tr("Recording folder presets"));
 	dialog->setAttribute(Qt::WA_DeleteOnClose);
-	dialog->resize(960, 420);
-	dialog->setMinimumSize(720, 360);
+	dialog->resize(960, 480);
+	dialog->setMinimumSize(720, 420);
 	auto *layout = new QVBoxLayout(dialog);
 	layout->setContentsMargins(16, 16, 16, 16);
 	layout->setSpacing(12);
 	auto *management = new QHBoxLayout;
-	auto *table = new PresetTable(static_cast<int>(locations_.size()), 4, dialog);
-	table->setObjectName("presetTable");
-	table->setAccessibleName(tr("Recording folder presets"));
-	table->setHorizontalHeaderLabels({tr("Name"), tr("Folder path"), tr("Linked game (optional)"), tr("Filename label (optional)")});
-	table->verticalHeader()->hide();
-	table->setShowGrid(true);
-	table->verticalHeader()->setDefaultSectionSize(qMax(32, table->fontMetrics().height() + 12));
-	table->horizontalHeaderItem(1)->setToolTip(tr("Full recording folder path. Saving creates missing folders."));
-	table->horizontalHeaderItem(2)->setToolTip(tr("Game executable filename for automatic preset switching. Leave blank for manual selection."));
-	table->setCornerButtonEnabled(false);
-	table->horizontalHeader()->setStretchLastSection(false);
-	table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-	table->setColumnWidth(0, 130);
-	table->setColumnWidth(3, 180);
-	table->horizontalHeaderItem(3)->setToolTip(tr("Literal name placed before OBS’s filename. Enable it in Filenames. Leave blank to use executable fallback or the original filename."));
-	table->setColumnWidth(2, 200);
-	table->setSelectionBehavior(QAbstractItemView::SelectRows);
-	table->setSelectionMode(QAbstractItemView::SingleSelection);
-	table->setItemDelegate(new PresetCellDelegate(table));
-	table->setMouseTracking(true);
-	table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed |
-			       QAbstractItemView::AnyKeyPressed);
+	auto *inspector = new PresetInspector(static_cast<int>(locations_.size()), dialog);
 	for (int row = 0; row < locations_.size(); ++row) {
-		table->setItem(row, 0, new QTableWidgetItem(locations_[row].first));
-		table->setItem(row, 1, new QTableWidgetItem(locations_[row].second));
-		table->setItem(row, 2, new QTableWidgetItem(games_.value(locations_[row].first)));
-		table->setItem(row, 3, new QTableWidgetItem(filenameLabels_.value(locations_[row].first)));
+		inspector->setItem(row, 0, new QStandardItem(locations_[row].first));
+		inspector->setItem(row, 1, new QStandardItem(locations_[row].second));
+		inspector->setItem(row, 2, new QStandardItem(games_.value(locations_[row].first)));
+		inspector->setItem(row, 3, new QStandardItem(filenameLabels_.value(locations_[row].first)));
 	}
-	auto *gridArea = new QWidget(dialog);
-	auto *gridLayout = new QVBoxLayout(gridArea);
-	gridLayout->setContentsMargins(0, 0, 0, 0);
-	gridLayout->setSpacing(10);
-	gridLayout->addWidget(table, 1);
-	gridLayout->setAlignment(Qt::AlignTop);
-	layout->addWidget(gridArea, 1);
-	auto updateTooltips = [table] {
-		for (int row = 0; row < table->rowCount(); ++row)
-			for (int column = 0; column < table->columnCount(); ++column)
-				if (auto *item = table->item(row, column))
-					item->setToolTip("<qt>" + item->text().toHtmlEscaped() + "</qt>");
-	};
-	updateTooltips();
-	connect(table, &QTableWidget::itemChanged, dialog, [table](QTableWidgetItem *item) {
-		const QSignalBlocker block(table);
-		item->setToolTip("<qt>" + item->text().toHtmlEscaped() + "</qt>");
-	});
+	layout->addWidget(inspector, 1);
 	auto *add = new PluginUi::StableButton(tr("Add preset"), dialog);
 	add->setObjectName("addPreset");
+	add->setProperty("presetQuietAction", true);
 	DockIcons::set(add, DockIcons::Plus);
-	auto *remove = new PluginUi::StableButton(tr("Remove"), dialog);
+	auto *remove = new PluginUi::StableButton(tr("Remove selected"), dialog);
+	remove->setObjectName("removePreset");
+	remove->setProperty("presetQuietAction", true);
 	remove->setAccessibleName(tr("Remove selected preset"));
 	DockIcons::set(remove, DockIcons::Trash);
 	remove->setToolTip(tr("Remove this preset from the list. Its folder and recordings are kept."));
 	management->addWidget(add);
 	management->addWidget(remove);
-	auto *browse = new PluginUi::StableButton(tr("Choose folder…"), dialog);
-	browse->setObjectName("browsePreset");
-	DockIcons::set(browse, DockIcons::Folder);
+	auto *browse = inspector->browseButton();
+	auto *linkGame = inspector->linkButton();
+	linkGame->setToolTip(tr("Link the game executable, not its launcher. You can also type the executable filename directly."));
 	auto *tools = new QHBoxLayout;
-	tools->addWidget(browse);
-	auto *linkGame = new PluginUi::StableButton(tr("Link running game…"), dialog);
-	linkGame->setObjectName("linkRunningGame");
-	DockIcons::set(linkGame, DockIcons::Gamepad);
-	linkGame->setToolTip(
-		tr("Link the game executable, not its launcher. You can also type the executable name in the table."));
-	tools->addWidget(linkGame);
 	tools->addStretch();
-	auto *filenames = new PluginUi::StableButton(tr("Filenames…"), dialog);
+	auto *filenames = new PluginUi::StableButton(tr("Filename settings…"), dialog);
 	filenames->setObjectName("filenameSettings");
-	filenames->setToolTip(tr("Configure filename prefixes. Save preset edits first to include them in the preview."));
+	filenames->setProperty("presetQuietAction", true);
+	filenames->setToolTip(tr("Global filename options. The preview uses the selected preset’s draft label; Save in the preset manager applies label edits."));
 	tools->addWidget(filenames);
 	connect(filenames, &QPushButton::clicked, this, &FolderDock::editFilenames);
-	auto *toolbar = new PluginUi::ScrollContent;
-	toolbar->setObjectName("presetGridToolbar");
-	toolbar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-	auto *toolbarLayout = new QHBoxLayout(toolbar);
-	toolbarLayout->setContentsMargins(0, 0, 0, 0);
-	toolbarLayout->setSpacing(12);
-	auto *managementGroup = new QWidget(toolbar);
-	management->setContentsMargins(0, 0, 0, 0);
-	managementGroup->setLayout(management);
-	auto *toolsGroup = new QWidget(toolbar);
-	tools->setContentsMargins(0, 0, 0, 0);
-	toolsGroup->setLayout(tools);
-	toolbarLayout->addWidget(managementGroup);
-	toolbarLayout->addWidget(toolsGroup, 1);
-	gridLayout->addWidget(toolbar);
-	new PluginUi::ResponsiveActions(toolbar, toolbarLayout, managementGroup, toolsGroup);
-	connect(linkGame, &QPushButton::clicked, dialog, [this, dialog, table] {
-		const int row = table->currentRow();
+	auto *toolbar = new QHBoxLayout;
+	toolbar->setSpacing(6);
+	toolbar->addLayout(management);
+	toolbar->addLayout(tools, 1);
+	layout->addLayout(toolbar);
+	connect(linkGame, &QPushButton::clicked, dialog, [this, dialog, inspector] {
+		const int row = inspector->currentRow();
 		if (row < 0)
 			return;
-		const QPersistentModelIndex cell(table->model()->index(row, 2));
+		const QPersistentModelIndex cell(inspector->model()->index(row, 2));
 		auto *picker = new QDialog(dialog);
 		picker->setObjectName("runningGamePicker");
 		PluginUi::apply(picker, PluginUi::appearance(this));
@@ -284,7 +233,7 @@ void FolderDock::editPresets()
 		picker->resize(480, 180);
 		auto *layout = new QVBoxLayout(picker);
 		auto *help = new QLabel(
-			tr("Choose the game, not its launcher. Can't find it? Enter its executable filename in the preset table."),
+			tr("Choose the game, not its launcher. Can't find it? Enter its executable filename in the Linked game field."),
 			picker);
 		help->setWordWrap(true);
 		layout->addWidget(help);
@@ -311,11 +260,11 @@ void FolderDock::editPresets()
 			link->setEnabled(list->findText(text, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
 		});
 		connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
-		connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, table, cell] {
+		connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, inspector, cell] {
 			if (!cell.isValid() ||
 			    list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) < 0)
 				return;
-			table->model()->setData(
+			inspector->model()->setData(
 				cell, list->itemText(list->findText(list->currentText(),
 								    Qt::MatchExactly | Qt::MatchCaseSensitive)));
 			picker->accept();
@@ -366,7 +315,7 @@ void FolderDock::editPresets()
 				list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
 			if (keys.isEmpty())
 				help->setText(tr(
-					"No selectable applications found. Start the game and reopen this picker, or enter its executable filename in the preset table."));
+					"No selectable applications found. Start the game and reopen this picker, or enter its executable filename in the Linked game field."));
 		};
 		if (gameProbe_)
 			populate(gameProbe_());
@@ -378,85 +327,72 @@ void FolderDock::editPresets()
 			});
 		picker->open();
 	});
-	connect(browse, &QPushButton::clicked, dialog, [dialog, table] {
-		const int row = table->currentRow();
+	connect(browse, &QPushButton::clicked, dialog, [dialog, inspector] {
+		const int row = inspector->currentRow();
 		if (row < 0) return;
-		const QPersistentModelIndex cell(table->model()->index(row, 1));
+		const QPersistentModelIndex cell(inspector->model()->index(row, 1));
 		auto *picker = new QFileDialog(dialog, tr("Choose preset folder"), cell.data().toString());
 		picker->setObjectName("presetFolderPicker");
 		picker->setAttribute(Qt::WA_DeleteOnClose);
 		picker->setFileMode(QFileDialog::Directory);
 		picker->setOption(QFileDialog::ShowDirsOnly);
-		connect(picker, &QDialog::accepted, dialog, [picker, table, cell] {
+		connect(picker, &QDialog::accepted, dialog, [picker, inspector, cell] {
 			if (cell.isValid() && !picker->selectedFiles().isEmpty())
-				table->model()->setData(cell, QDir::toNativeSeparators(picker->selectedFiles().first()));
+				inspector->model()->setData(cell, QDir::toNativeSeparators(picker->selectedFiles().first()));
 		});
 		picker->open();
 	});
-	connect(add, &QPushButton::clicked, dialog, [table] {
-		if (table->rowCount() >= 50)
+	connect(add, &QPushButton::clicked, dialog, [inspector] {
+		if (inspector->rowCount() >= 50)
 			return;
-		const int row = table->rowCount();
-		table->insertRow(row);
-		table->setItem(row, 0, new QTableWidgetItem);
-		table->setItem(row, 1, new QTableWidgetItem);
-		table->setItem(row, 2, new QTableWidgetItem);
-		table->setItem(row, 3, new QTableWidgetItem);
-		table->setCurrentCell(row, 0);
-		table->editItem(table->item(row, 0));
+		const int row = inspector->rowCount();
+		inspector->insertRow(row);
+		inspector->setItem(row, 0, new QStandardItem);
+		inspector->setItem(row, 1, new QStandardItem);
+		inspector->setItem(row, 2, new QStandardItem);
+		inspector->setItem(row, 3, new QStandardItem);
+		inspector->selectPreset(row, 0);
+		inspector->focusField(0);
 	});
-	connect(remove, &QPushButton::clicked, dialog, [table] {
-		for (int row = table->rowCount() - 1; row >= 0; --row)
-			if (table->selectionModel()->isRowSelected(row, {}))
-				table->removeRow(row);
+	connect(remove, &QPushButton::clicked, dialog, [inspector] {
+		const int row = inspector->currentRow();
+		if (row >= 0) inspector->removeRow(row);
 	});
-	auto *error = new QLabel(dialog);
-	error->setObjectName("presetError");
-	error->setTextFormat(Qt::PlainText);
-	error->setWordWrap(true);
-	error->setStyleSheet(dialog->palette().color(QPalette::Window).lightness() < 128 ? "color: #ffb2b7;"
-											 : "color: #a01924;");
-	layout->addWidget(error);
+	auto *error = inspector->errorLabel();
+	error->setStyleSheet(dialog->palette().color(QPalette::Window).lightness() < 128 ? "color: #ffb2b7;" : "color: #a01924;");
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, dialog);
 	auto *use = buttons->addButton(tr("Save and use selected"), QDialogButtonBox::ActionRole);
 	use->setObjectName("usePreset");
 	buttons->button(QDialogButtonBox::Save)->setToolTip(tr("Save all preset changes and create missing folders."));
 	use->setToolTip(tr("Save all preset changes, then switch to the selected preset’s folder."));
-	auto selectionChanged = [this, table, browse, remove, use, linkGame] {
-		const bool selected = table->currentRow() >= 0;
+	auto selectionChanged = [this, inspector, browse, remove, use, linkGame, add] {
+		const bool selected = inspector->currentRow() >= 0;
+		add->setEnabled(inspector->rowCount() < 50);
 		browse->setEnabled(selected);
 		remove->setEnabled(selected);
 		use->setEnabled(selected);
 		linkGame->setEnabled(selected && (gameDetectionSupported() || bool(gameProbe_)));
 	};
-	connect(table, &QTableWidget::itemSelectionChanged, dialog, selectionChanged);
-	if (table->rowCount()) table->setCurrentCell(0, 0);
+	connect(inspector, &PresetInspector::selectionChanged, dialog, selectionChanged);
+	if (inspector->rowCount()) inspector->selectPreset(0, 0);
 	selectionChanged();
 	layout->addWidget(buttons);
 	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-	const auto reportError = [table, error](int row, int column, const QString &message) {
-		error->setText(message);
-		error->setAccessibleName(message);
-		if (row >= 0) {
-			table->setCurrentCell(row, column);
-			table->setFocus(Qt::OtherFocusReason);
-		}
+	const auto reportError = [inspector, error](int row, int column, const QString &message) {
+		if (row >= 0) inspector->selectPreset(row, column);
+		inspector->showValidation(row >= 0 ? column : -1, message);
 		QAccessibleEvent event(error, QAccessible::Alert);
 		QAccessible::updateAccessibility(&event);
 	};
-	connect(table, &QTableWidget::itemChanged, dialog, [error] {
-		error->clear();
-		error->setAccessibleName({});
-	});
-	const auto save = [this, dialog, table, error, reportError](bool apply) {
+	const auto save = [this, dialog, inspector, reportError](bool apply) {
 		QList<QPair<QString, QString>> entries;
 		QStringList names;
 		QHash<QString, QString> gameEntries;
 		QHash<QString, QString> labelEntries;
 		QStringList gameKeys;
-		for (int row = 0; row < table->rowCount(); ++row) {
-			const QString name = table->item(row, 0) ? table->item(row, 0)->text().trimmed() : QString();
-			const QString path = table->item(row, 1) ? table->item(row, 1)->text() : QString();
+		for (int row = 0; row < inspector->rowCount(); ++row) {
+			const QString name = inspector->item(row, 0) ? inspector->item(row, 0)->text().trimmed() : QString();
+			const QString path = inspector->item(row, 1) ? inspector->item(row, 1)->text() : QString();
 			if (name.isEmpty()) {
 				reportError(row, 0, tr("Preset %1 needs a name.").arg(row + 1));
 				return;
@@ -470,7 +406,7 @@ void FolderDock::editPresets()
 				reportError(row, 1, tr("%1 needs a full folder path.").arg(name));
 				return;
 			}
-			const QString game = table->item(row, 2) ? table->item(row, 2)->text().trimmed() : QString();
+			const QString game = inspector->item(row, 2) ? inspector->item(row, 2)->text().trimmed() : QString();
 			const auto gameKey = gameExecutableKey(game);
 			if (!game.isEmpty() && (game.contains('/') || game.contains('\\') || game.contains(':') ||
 						game == "." || game == ".." || gameKeys.contains(gameKey))) {
@@ -483,7 +419,7 @@ void FolderDock::editPresets()
 				gameKeys.append(gameKey);
 				gameEntries.insert(name, game);
 			}
-			const auto label = table->item(row, 3) ? table->item(row, 3)->text().trimmed() : QString();
+			const auto label = inspector->item(row, 3) ? inspector->item(row, 3)->text().trimmed() : QString();
 			if (!label.isEmpty() && filenameLabel(label) != label) {
 				reportError(row, 3, tr("Use up to 80 characters without filename separators, trailing dots, or % formatting tokens."));
 				return;
@@ -525,7 +461,7 @@ void FolderDock::editPresets()
 		gameCandidate_.clear();
 		volumes_ = bindings;
 		invalidateFolderHealth();
-		const QString selected = apply && table->currentRow() >= 0 ? entries[table->currentRow()].second : QString();
+		const QString selected = apply && inspector->currentRow() >= 0 ? entries[inspector->currentRow()].second : QString();
 		const auto revision = profileRevision_;
 		dialog->accept();
 		if (!selected.isEmpty())
@@ -535,16 +471,19 @@ void FolderDock::editPresets()
 	};
 	connect(buttons, &QDialogButtonBox::accepted, dialog, [save] { save(false); });
 	connect(use, &QPushButton::clicked, dialog, [save] { save(true); });
-	connect(dialog, &QDialog::finished, this, [this, dialog] {
+	connect(dialog, &QDialog::finished, this, [this, dialog, inspector] {
 		presetGeometry_ = dialog->saveGeometry();
+		presetSplitter_ = inspector->splitterState();
 		saveLocations();
 	});
 	connect(dialog, &QObject::destroyed, this, [this] {
 		editor_.clear();
 		refresh();
 	});
+	PluginUi::apply(dialog, PluginUi::appearance(this));
+	inspector->restoreSplitter(presetSplitter_);
 	if (!presetGeometry_.isEmpty()) dialog->restoreGeometry(presetGeometry_);
 	dialog->open();
-	table->setFocus(Qt::OtherFocusReason);
+	inspector->listView()->setFocus(Qt::OtherFocusReason);
 	refresh();
 }

@@ -3,6 +3,7 @@
 #include "dock-icons.hpp"
 #include "about-updates.hpp"
 #include "plugin-ui.hpp"
+#include "preset-inspector.hpp"
 #include <QAccessible>
 #include <QResizeEvent>
 #include <QStyleOptionButton>
@@ -344,6 +345,8 @@ FolderDock::~FolderDock()
 	}
 	if (editor_) {
 		presetGeometry_ = editor_->saveGeometry();
+		if (auto *inspector = editor_->findChild<PresetInspector *>("presetInspector"))
+			presetSplitter_ = inspector->splitterState();
 		saveLocations();
 		disconnect(editor_, nullptr, this, nullptr);
 		delete editor_.data();

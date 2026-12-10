@@ -114,6 +114,7 @@ private:
 	QMenu *recentMenu_;
 	QPointer<QDialog> editor_;
 	QByteArray presetGeometry_;
+	QByteArray presetSplitter_;
 	std::unique_ptr<QSettings> settings_;
 	QList<QPair<QString, QString>> locations_;
 	QStringList recentPaths_;

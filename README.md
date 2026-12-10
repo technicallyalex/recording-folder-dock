@@ -27,7 +27,7 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 ## Use the dock
 
 - **Choose folder** selects the recording destination; **Open folder** opens it in your file manager.
-- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Choose folder…**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders. The preset manager remembers its window size between sessions.
+- **Presets** selects a saved location. **+** opens the preset manager. Select a preset in the left list, then edit its fields on the right. Use **Choose…** beside the folder field to browse. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders. Switching presets keeps unsaved edits until Save or Cancel. The preset manager remembers its window size and list width between sessions.
 - **Recents** lists the last ten successful destinations. **Clear recents** clears the list without deleting folders or recordings.
 - **Auto-stop / restart replay** stops recording and replay before a folder change. Only replay restarts; recording stays stopped. Canceling the folder picker resumes replay on the unchanged destination. Enable Replay Buffer in OBS Output Settings first. The toggle remembers its state.
 
@@ -44,7 +44,7 @@ The active preset's missing folder is recreated in the background when its origi
 On native Windows/Linux OBS:
 
 1. Start the game, open **+**, and add a preset with a name and full destination path (for example `D:\Game Capture\Battlefield 6`).
-2. Select its row and click **Link running game…**, or enter the game's executable filename in **Linked game (optional)**. The picker shows application icons where available and filters system processes. Choose the game, not its launcher. If it is missing, type its executable filename directly. Leave this field blank for manual presets.
+2. Select it in the left list and click **Link game…** beside **Linked game (optional)**, or enter the game's executable filename in **Linked game (optional)**. The picker shows application icons where available and filters system processes. Choose the game, not its launcher. If it is missing, type its executable filename directly. Leave this field blank for manual presets.
 3. Save, then enable **Auto-switch preset by game** in the dock.
 
 If no games are linked, the dock shows setup instructions. Leave the game executable blank for presets you only want to select manually.
@@ -57,7 +57,7 @@ Detection polls locally about every two seconds. It saves only your chosen execu
 
 ## Recording filenames
 
-Open **Presets (+) → Filenames…** to enable filename prefixes. Both options are off by default.
+Open **Presets (+) → Filename settings…** to enable filename prefixes. Both options are off by default.
 
 - **Add preset filename label** uses the active destination preset’s **Filename label**. This is separate from its display name. For example: `Battlefield 6_2026-12-10 20-43-12.mkv`.
 - **Use executable name as fallback** applies when no preset label is available (or preset naming is off). On Windows it uses the foreground application’s executable name without `.exe`, for example `bf6_2026-12-10 20-43-12.mkv`. It does not identify games or translate executable names. Start the game before recording; the most recently observed application is retained while it runs. OBS and common desktop/launcher processes are excluded. On native Linux, fallback requires an unambiguous linked game; unlinked game detection is unavailable. Flatpak supports preset labels only.
@@ -66,7 +66,7 @@ With no available name, OBS’s original filename is used. The preview uses an e
 
 ## About & updates
 
-The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
+The preset manager uses a left-hand preset list and a right-hand editor, with inline folder/game controls and a **Clear** action for game links. Global **Filename settings…** remains separate from per-preset filename labels. The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
 
 The dock follows OBS’s native font and compact spacing while retaining custom switches. Minimum width is 260 logical pixels; minimum height is at least 300 and grows with the content/font size, keeping the controls useful. Long destinations shorten visually with full-path tooltips. A circled green check confirms directory access (not free space).
 

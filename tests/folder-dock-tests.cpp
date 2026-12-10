@@ -11,7 +11,8 @@
 #include <QComboBox>
 #include <QMenu>
 #include <QDialogButtonBox>
-#include <QTableWidget>
+#include "preset-inspector.hpp"
+#include <QListView>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -306,7 +307,7 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		check(editor != nullptr, "preset editor opens");
 		editor->findChild<QPushButton *>("addPreset")->click();
-		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		auto *table = editor->findChild<PresetInspector *>("presetInspector");
 		table->item(0, 0)->setText("Game capture");
 		editor->findChild<QPushButton *>("browsePreset")->click();
 		auto *browser = editor->findChild<QFileDialog *>("presetFolderPicker");
@@ -525,7 +526,7 @@ int main(int argc, char **argv)
 		FolderDock dock(nullptr, preferences, {}, true);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
-		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		auto *table = editor->findChild<PresetInspector *>("presetInspector");
 		const QString original = table->item(0, 0)->text();
 		table->item(0, 0)->setText("Unsaved edit");
 		const QString backup = preferences + ".backup";
@@ -612,14 +613,14 @@ int main(int argc, char **argv)
 		      "configure presets keeps a visible plus icon");
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
-		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		auto *table = editor->findChild<PresetInspector *>("presetInspector");
 		editor->findChild<QPushButton *>("addPreset")->click();
-		table->setItem(0, 0, new QTableWidgetItem("Tutorials"));
-		table->setItem(0, 1, new QTableWidgetItem("relative/path"));
+		table->setItem(0, 0, new QStandardItem("Tutorials"));
+		table->setItem(0, 1, new QStandardItem("relative/path"));
 		auto *use = editor->findChild<QPushButton *>("usePreset");
 		check(use->text() == "Save and use selected", "preset action makes save scope explicit");
 		use->click();
-		check(table->currentRow() == 0 && table->currentColumn() == 1,
+		check(table->currentRow() == 0 && table->currentField() == 1,
 		      "validation selects the invalid path cell");
 		auto *errorLabel = editor->findChild<QLabel *>("presetError");
 		check(errorLabel->text().contains("Tutorials needs a full folder path"),
@@ -875,10 +876,10 @@ int main(int argc, char **argv)
 		// Editor changes remain staged until Save, including a link from the detected list.
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
-		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		auto *table = editor->findChild<PresetInspector *>("presetInspector");
 		check(table->columnCount() == 4 && table->item(0, 2)->text() == "GameA.exe",
 		      "editor displays saved game associations");
-		table->setCurrentCell(1, 2);
+		table->selectPreset(1, 2);
 		editor->findChild<QPushButton *>("linkRunningGame")->click();
 		auto *picker = editor->findChild<QDialog *>("runningGamePicker");
 		check(picker && picker->findChild<QComboBox *>("runningGameList")->count() == 1,
@@ -888,7 +889,7 @@ int main(int argc, char **argv)
 		      "linking a detected executable updates the selected preset row");
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		editor->findChild<QPushButton *>("usePreset")->click();
-		check(table->currentRow() == 1 && table->currentColumn() == 2 &&
+		check(table->currentRow() == 1 && table->currentField() == 2 &&
 			      !editor->findChild<QLabel *>("presetError")->text().isEmpty(),
 		      "duplicate game association focuses executable cell");
 		editor->reject();
@@ -1015,7 +1016,7 @@ int main(int argc, char **argv)
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGED);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
-		auto *table = editor->findChild<QTableWidget *>("presetTable");
+		auto *table = editor->findChild<PresetInspector *>("presetInspector");
 		check(table->columnCount() == 4 && table->item(0, 3)->text() == "Battlefield 6", "filename label loads in fourth column");
 		check(!editor->windowFlags().testFlag(Qt::FramelessWindowHint), "preset manager uses native OBS-style window decoration");
 		check(!editor->windowFlags().testFlag(Qt::WindowContextHelpButtonHint), "preset manager omits titlebar context help like OBS dialogs");
@@ -1050,16 +1051,16 @@ int main(int argc, char **argv)
 		dock.findChild<QPushButton *>("editPresets")->click();
 		editor = dock.findChild<QDialog *>("presetEditor");
 		check(editor != nullptr, "preset manager reopens after save");
-		editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->setText("Unsaved edit");
+		editor->findChild<PresetInspector *>("presetInspector")->item(0, 3)->setText("Unsaved edit");
 		editor->close();
 		check(!editor->isVisible(), "native close dismisses preset manager");
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		editor = dock.findChild<QDialog *>("presetEditor");
-		check(editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->text() == "Renamed game", "native close discards unsaved preset edits");
+		check(editor->findChild<PresetInspector *>("presetInspector")->item(0, 3)->text() == "Renamed game", "native close discards unsaved preset edits");
 		// The minimal Qt test platform has a tiny virtual screen; use the valid minimum
 		// to test persistence without restoreGeometry intentionally clamping an oversized window.
-		editor->resize(720, 360);
+		editor->resize(720, 420);
 		app.processEvents();
 		const auto rememberedSize = editor->size();
 		editor->reject();
@@ -1078,7 +1079,136 @@ int main(int argc, char **argv)
 		FolderDock dock(nullptr, temp.filePath("filenames.ini"), {}, true);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
-		check(editor->size() == QSize(720, 360), "preset window size survives a new dock instance");
+		check(editor->size() == QSize(720, 420), "preset window size survives a new dock instance");
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+
+	{
+		PresetInspector inspector(2);
+		for (int row = 0; row < 2; ++row)
+			for (int field = 0; field < 4; ++field)
+				inspector.setItem(row, field, new QStandardItem(QString("row%1-field%2").arg(row).arg(field)));
+		inspector.selectPreset(0);
+		inspector.fieldEditor(0)->setText("Alpha edited");
+		inspector.fieldEditor(1)->setText("/alpha/path");
+		inspector.fieldEditor(2)->setText("Alpha.exe");
+		inspector.fieldEditor(3)->setText("Alpha prefix");
+		inspector.showValidation(1, "Alpha folder needs attention");
+		inspector.selectPreset(1);
+		check(inspector.errorLabel()->isHidden(), "validation never appears under a different preset");
+		inspector.selectPreset(0);
+		check(!inspector.errorLabel()->isHidden(), "validation reappears for its owning preset");
+		inspector.fieldEditor(3)->setText("Other prefix edit");
+		check(!inspector.errorLabel()->isHidden(), "unrelated field edit does not dismiss validation");
+		inspector.fieldEditor(1)->setText("/corrected/alpha");
+		check(inspector.errorLabel()->text().isEmpty(), "editing the invalid field clears its validation");
+		inspector.fieldEditor(3)->setText("Alpha prefix");
+		inspector.selectPreset(1);
+		check(inspector.fieldEditor(0)->text() == "row1-field0", "switching presets does not overwrite the other draft");
+		inspector.selectPreset(0);
+		check(inspector.fieldEditor(0)->text() == "Alpha edited" && inspector.fieldEditor(3)->text() == "Alpha prefix",
+		      "unsaved inspector edits survive changing selection");
+		inspector.findChild<QPushButton *>("clearPresetGame")->click();
+		check(inspector.item(0, 2)->text().isEmpty() && !inspector.findChild<QPushButton *>("clearPresetGame")->isEnabled(),
+		      "Clear removes only the selected draft game link");
+		check(inspector.item(1, 2)->text() == "row1-field2", "clearing a game leaves other presets unchanged");
+		inspector.listView()->clearSelection();
+		check(inspector.currentRow() == -1 && !inspector.fieldEditor(0)->isEnabled(), "current index without selection cannot edit a preset");
+		inspector.removeRow(0);
+		check(inspector.rowCount() == 1 && inspector.currentRow() == 0, "removing a preset selects its nearest neighbor");
+		inspector.removeRow(0);
+		check(inspector.currentRow() == -1 && inspector.fieldEditor(1)->text().isEmpty(), "removing final preset clears stale inspector values");
+	}
+	{
+		const auto prefs = temp.filePath("inspector-transactions.ini");
+		const auto chosen = temp.filePath("chosen-inspector-folder");
+		QDir().mkpath(chosen);
+		{
+			QSettings settings(prefs, QSettings::IniFormat);
+			settings.beginWriteArray("presets", 2);
+			for (int row = 0; row < 2; ++row) {
+				settings.setArrayIndex(row);
+				settings.setValue("name", row ? "Beta" : "Alpha");
+				settings.setValue("path", temp.path());
+			}
+			settings.endArray();
+		}
+		FolderDock dock(nullptr, prefs, {}, true, [] { return GameSnapshot{{{"GameX.exe", true}}}; });
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		auto *inspector = editor->findChild<PresetInspector *>("presetInspector");
+		inspector->selectPreset(0);
+		inspector->fieldEditor(3)->setText("Unsaved prefix");
+		editor->findChild<QPushButton *>("filenameSettings")->click();
+		auto *naming = editor->findChild<QDialog *>("filenameEditor");
+		naming->findChild<QPushButton *>("filenamePresetToggle")->setChecked(true);
+		check(naming->findChild<QLineEdit *>("filenamePreview")->text().startsWith("Unsaved prefix_"),
+		      "filename preview reads selected inspector draft before saving presets");
+		naming->findChild<QPushButton *>("filenameSave")->click();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		QSettings stored(prefs, QSettings::IniFormat);
+		stored.beginReadArray("presets"); stored.setArrayIndex(0);
+		check(stored.value("filenameLabel").toString().isEmpty(), "saving global filename settings does not commit preset drafts");
+		stored.endArray();
+		editor->findChild<QPushButton *>("browsePreset")->click();
+		auto *folderPicker = editor->findChild<QFileDialog *>("presetFolderPicker");
+		inspector->selectPreset(1);
+		folderPicker->findChild<QLineEdit *>("fileNameEdit")->setText(chosen);
+		QMetaObject::invokeMethod(folderPicker, "done", Qt::DirectConnection, Q_ARG(int, QDialog::Accepted));
+		check(inspector->item(0, 1)->text() == QDir::toNativeSeparators(chosen) && inspector->item(1, 1)->text() == temp.path(),
+		      "folder picker updates original draft even after selection changes");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		inspector->selectPreset(0);
+		editor->findChild<QPushButton *>("linkRunningGame")->click();
+		auto *gamePicker = editor->findChild<QDialog *>("runningGamePicker");
+		inspector->selectPreset(1);
+		gamePicker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+		check(inspector->item(0, 2)->text() == "GameX.exe" && inspector->item(1, 2)->text().isEmpty(),
+		      "game picker keeps original draft identity after selection changes");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		const auto notCreated = temp.filePath("must-not-create-before-validation");
+		inspector->item(0, 1)->setText(notCreated);
+		inspector->item(1, 1)->setText("relative/path");
+		inspector->selectPreset(0);
+		editor->activateWindow();
+		editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+		app.processEvents();
+		check(editor->focusWidget() == inspector->fieldEditor(1), "validation gives keyboard focus to the invalid inspector field");
+		check(inspector->currentRow() == 1 && inspector->currentField() == 1 && !QFileInfo::exists(notCreated),
+		      "invalid unselected draft receives field focus before any folder creation");
+		inspector->fieldEditor(1)->setText(temp.path());
+		inspector->fieldEditor(0)->setText("Beta while typing");
+		editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		QSettings saved(prefs, QSettings::IniFormat);
+		saved.beginReadArray("presets"); saved.setArrayIndex(1);
+		check(saved.value("name").toString() == "Beta while typing", "Save includes focused inspector text without requiring focus loss");
+		saved.endArray();
+		dock.findChild<QPushButton *>("editPresets")->click();
+		editor = dock.findChild<QDialog *>("presetEditor");
+		inspector = editor->findChild<PresetInspector *>("presetInspector");
+		inspector->selectPreset(0);
+		editor->findChild<QPushButton *>("browsePreset")->click();
+		folderPicker = editor->findChild<QFileDialog *>("presetFolderPicker");
+		const auto betaPath = inspector->item(1, 1)->text();
+		inspector->removeRow(0);
+		folderPicker->findChild<QLineEdit *>("fileNameEdit")->setText(chosen);
+		QMetaObject::invokeMethod(folderPicker, "done", Qt::DirectConnection, Q_ARG(int, QDialog::Accepted));
+		check(inspector->rowCount() == 1 && inspector->item(0, 1)->text() == betaPath, "picker result for deleted preset does not modify its neighbor");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		inspector->listView()->clearSelection();
+		check(!editor->findChild<QPushButton *>("removePreset")->isEnabled() && !editor->findChild<QPushButton *>("usePreset")->isEnabled(),
+		      "row actions require actual list selection");
+		auto *add = editor->findChild<QPushButton *>("addPreset");
+		while (inspector->rowCount() < 50) add->click();
+		check(!add->isEnabled(), "preset limit disables Add at fifty drafts");
+		editor->findChild<QPushButton *>("removePreset")->click();
+		check(inspector->rowCount() == 49 && add->isEnabled(), "Remove deletes exactly one preset and re-enables Add");
+		while (inspector->rowCount()) editor->findChild<QPushButton *>("removePreset")->click();
+		check(!editor->findChild<QPushButton *>("usePreset")->isEnabled() && editor->findChild<QPushButton *>("filenameSettings")->isEnabled(),
+		      "empty editor keeps global filename settings available and disables use");
+		check(inspector->findChild<QLabel *>("presetEmptyState")->isVisible(), "empty inspector explains how to add a preset");
 		editor->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}

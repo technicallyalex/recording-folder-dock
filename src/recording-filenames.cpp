@@ -8,7 +8,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QTimer>
-#include <QTableWidget>
+#include "preset-inspector.hpp"
 #include <QVBoxLayout>
 
 QString FolderDock::activeFilenameLabel() const
@@ -117,9 +117,9 @@ void FolderDock::editFilenames()
 	auto updatePreview = [this, preset, fallback, preview] {
 		QString label = activeFilenameLabel();
 		if (editor_) {
-			auto *table = editor_->findChild<QTableWidget *>("presetTable");
-			if (table && table->currentRow() >= 0 && table->item(table->currentRow(), 3))
-				label = table->item(table->currentRow(), 3)->text();
+			auto *inspector = editor_->findChild<PresetInspector *>("presetInspector");
+			if (inspector && inspector->currentRow() >= 0 && inspector->item(inspector->currentRow(), 3))
+				label = inspector->item(inspector->currentRow(), 3)->text();
 		}
 		const auto executable = now() - fallbackObservedAt_ <= 6000 ? fallbackExecutable_ : QString();
 		preview->setText(recordingFilenameFormat("2026-12-10 20-43-12.mkv", label, executable,

@@ -17,7 +17,8 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QLabel>
-#include <QTableWidget>
+#include "preset-inspector.hpp"
+#include <QListView>
 #include <QComboBox>
 #include <QAbstractItemView>
 #include <QTemporaryDir>
@@ -100,7 +101,7 @@ int main(int argc, char **argv)
     return board.save(QDir(QString::fromLocal8Bit(argv[1])).filePath("obs-theme-logo-comparison.png")) ? 0 : 1;
   }
 
-  app.setFont(QFont("Segoe UI", 10));
+  app.setFont(QFont("Segoe UI", qEnvironmentVariableIntValue("RFD_CAPTURE_FONT_SIZE") > 0 ? qEnvironmentVariableIntValue("RFD_CAPTURE_FONT_SIZE") : 10));
   QPalette palette;
   palette.setColor(QPalette::Window, QColor("#1d1f26"));
   palette.setColor(QPalette::WindowText, QColor("#e1e1e1"));
@@ -172,6 +173,7 @@ int main(int argc, char **argv)
 	  QApplication::processEvents();
 	  dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
 	  auto capture = [&output, &ok](QWidget *widget, const QString &name) {
+		  if (qobject_cast<QDialog *>(widget)) widget->activateWindow();
 		  for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
 		  ok = widget->grab().save(output.filePath(name + ".png")) && ok;
 	  };
@@ -244,22 +246,27 @@ int main(int argc, char **argv)
 		  return 1;
 	  editor->resize(960, 420);
 	  capture(editor, "presets");
+	  auto *longExample = editor->findChild<PresetInspector *>("presetInspector");
+	  const auto savedPath = longExample->item(0, 1)->text();
+	  const auto savedGame = longExample->item(0, 2)->text();
+	  longExample->fieldEditor(1)->setText("D:/Game Capture/ARC Raiders/Ranked sessions/Squad highlights");
+	  longExample->fieldEditor(2)->clear();
+	  capture(editor, "presets-long-path");
+	  longExample->item(0, 1)->setText(savedPath);
+	  longExample->item(0, 2)->setText(savedGame);
+
 	  editor->resize(960, 650);
 	  capture(editor, "presets-tall");
 	  editor->resize(720, 420);
 	  capture(editor, "presets-narrow");
 	  editor->resize(960, 420);
 
-	  auto *presetCells = editor->findChild<QTableWidget *>("presetTable");
-	  presetCells->setCurrentCell(0, 3);
-	  presetCells->setFocus();
+	  auto *presetCells = editor->findChild<PresetInspector *>("presetInspector");
+	  presetCells->selectPreset(0, 3);
+	  presetCells->focusField(3);
 	  capture(editor, "preset-cell-focused");
-	  presetCells->editItem(presetCells->item(0, 3));
+	  presetCells->fieldEditor(3)->selectAll();
 	  capture(editor, "preset-cell-editing");
-	  if (auto *cellEditor = presetCells->findChild<QLineEdit *>("presetCellEditor")) {
-		  QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
-		  QApplication::sendEvent(cellEditor, &escape);
-	  }
 
 	  editor->findChild<QPushButton *>("filenameSettings")->click();
 	  auto *filenameEditor = editor->findChild<QDialog *>("filenameEditor");
@@ -278,11 +285,16 @@ int main(int argc, char **argv)
 	  applicationList->hidePopup();
 	  gamePicker->reject();
 	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-	  auto *table = editor->findChild<QTableWidget *>("presetTable");
+	  auto *table = editor->findChild<PresetInspector *>("presetInspector");
 	  table->item(2, 1)->setText("Tutorials");
 	  editor->findChild<QPushButton *>("usePreset")->click();
 	  capture(editor, "preset-validation");
 	  table->setRowCount(25);
+	  for (int row = 3; row < 25; ++row) {
+		  table->setItem(row, 0, new QStandardItem(QString("Game preset %1").arg(row + 1)));
+		  table->setItem(row, 1, new QStandardItem("D:/Game Capture/Example"));
+	  }
+	  table->selectPreset(2);
 	  capture(editor, "presets-scrolling");
 	  editor->reject();
 	  QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
