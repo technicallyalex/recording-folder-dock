@@ -27,7 +27,7 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 ## Use the dock
 
 - **Choose folder** selects the recording destination; **Open folder** opens it in your file manager.
-- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Choose folder…**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders.
+- **Presets** selects a saved location. **+** opens the preset editor; enter full paths or use **Choose folder…**. **Save** keeps all edits; **Save and use selected** also changes the recording destination. Saving new or changed paths creates missing folders. The preset manager remembers its window size between sessions.
 - **Recents** lists the last ten successful destinations. **Clear recents** clears the list without deleting folders or recordings.
 - **Auto-stop / restart replay** stops recording and replay before a folder change. Only replay restarts; recording stays stopped. Canceling the folder picker resumes replay on the unchanged destination. Enable Replay Buffer in OBS Output Settings first. The toggle remembers its state.
 

@@ -343,6 +343,8 @@ FolderDock::~FolderDock()
 		delete picker_.data();
 	}
 	if (editor_) {
+		presetGeometry_ = editor_->saveGeometry();
+		saveLocations();
 		disconnect(editor_, nullptr, this, nullptr);
 		delete editor_.data();
 	}

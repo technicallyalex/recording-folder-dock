@@ -33,6 +33,7 @@
 void FolderDock::loadLocations()
 {
 	if (settings_) {
+		presetGeometry_ = settings_->value("presetGeometry").toByteArray();
 		QSignalBlocker block(automatic_);
 		automatic_->setChecked(settings_->value("autoStop", false).toBool());
 		QSignalBlocker gameBlock(gameAuto_);
@@ -81,6 +82,7 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 		settings.setValue("autoGame", gameAuto_->isChecked());
 		settings.setValue("filenamePreset", prefixPreset_);
 		settings.setValue("filenameFallback", prefixFallback_);
+		settings.setValue("presetGeometry", presetGeometry_);
 		settings.setValue("recentPaths", recentPaths_);
 		settings.beginWriteArray("presets", static_cast<int>(entries.size()));
 		for (int index = 0; index < entries.size(); ++index) {
@@ -520,10 +522,15 @@ void FolderDock::editPresets()
 	};
 	connect(buttons, &QDialogButtonBox::accepted, dialog, [save] { save(false); });
 	connect(use, &QPushButton::clicked, dialog, [save] { save(true); });
+	connect(dialog, &QDialog::finished, this, [this, dialog] {
+		presetGeometry_ = dialog->saveGeometry();
+		saveLocations();
+	});
 	connect(dialog, &QObject::destroyed, this, [this] {
 		editor_.clear();
 		refresh();
 	});
+	if (!presetGeometry_.isEmpty()) dialog->restoreGeometry(presetGeometry_);
 	dialog->open();
 	table->setFocus(Qt::OtherFocusReason);
 	refresh();

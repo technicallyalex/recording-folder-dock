@@ -1043,9 +1043,30 @@ int main(int argc, char **argv)
 		dock.findChild<QPushButton *>("editPresets")->click();
 		editor = dock.findChild<QDialog *>("presetEditor");
 		check(editor->findChild<QTableWidget *>("presetTable")->item(0, 3)->text() == "Renamed game", "native close discards unsaved preset edits");
+		// The minimal Qt test platform has a tiny virtual screen; use the valid minimum
+		// to test persistence without restoreGeometry intentionally clamping an oversized window.
+		editor->resize(720, 360);
+		app.processEvents();
+		const auto rememberedSize = editor->size();
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		dock.findChild<QPushButton *>("editPresets")->click();
+		editor = dock.findChild<QDialog *>("presetEditor");
+		check(editor->size() == rememberedSize, "preset window restores size after cancel and reopen");
+		check(QSettings(prefs, QSettings::IniFormat).value("presetGeometry").toByteArray().size() > 0,
+		      "preset window geometry is persisted to disk");
+
 		editor->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 
+	}
+	{
+		FolderDock dock(nullptr, temp.filePath("filenames.ini"), {}, true);
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		check(editor->size() == QSize(720, 360), "preset window size survives a new dock instance");
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);
