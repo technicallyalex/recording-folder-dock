@@ -46,6 +46,7 @@ protected:
 private:
 	void refreshFields();
 	void refreshValidation();
+	void updateTabOrder();
 	QStandardItemModel *model_;
 	QListView *list_;
 	QSplitter *splitter_;
@@ -53,6 +54,7 @@ private:
 	QStackedWidget *listStack_;
 	QScrollArea *scroll_;
 	QLabel *heading_;
+	QLabel *emptyHint_;
 	QLabel *error_;
 	QPushButton *browse_;
 	QPushButton *link_;

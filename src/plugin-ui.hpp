@@ -82,7 +82,7 @@ protected:
 			auto *content = static_cast<QWidget *>(object);
 			const auto margins = content->layout()->contentsMargins();
 			const int available = content->width() - margins.left() - margins.right();
-			const int required = first_->minimumSizeHint().width() + second_->minimumSizeHint().width() + layout_->spacing();
+			const int required = qMax(first_->minimumSizeHint().width(), first_->sizeHint().width()) + second_->minimumSizeHint().width() + layout_->spacing();
 			const auto direction = available < required ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
 			if (layout_->direction() != direction) layout_->setDirection(direction);
 		}
@@ -195,6 +195,8 @@ QListView#presetList::item { padding: 8px 7px; }
 QListView#presetList::item:selected { background: #2856cf; color: white; }
 QListView#presetList::item:focus { border: 1px solid #7fa7ff; }
 QLabel#presetSelectionHeading { font-weight: 600; }
+QLabel#presetError { color: RFD_ERROR; }
+QListView#presetList::item:selected:focus { border: 1px solid RFD_SELECTED_FOCUS; }
 QScrollArea#presetDetailsScroll { border: none; background: %2; }
 QSplitter#presetSplitter::handle { background: transparent; width: 6px; }
 QSplitter#presetSplitter::handle:hover { background: %4; }
@@ -215,6 +217,9 @@ QCheckBox::indicator:checked { background: #2856cf; image: url(:/updates/check.s
 QComboBox::down-arrow { image: url(:/updates/chevron.svg); width: 12px; height: 12px; }
 QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
  )").arg(text, bg, surface, border, raised, muted);
+	sheet.replace("#7fa7ff", readableLink(QColor(surface), palette.color(QPalette::Highlight), QColor(text)).name());
+	sheet.replace("RFD_ERROR", light ? "#a01924" : "#ffb2b7");
+	sheet.replace("RFD_SELECTED_FOCUS", readableLink(palette.color(QPalette::Highlight), palette.color(QPalette::HighlightedText), QColor(text)).name());
 	sheet.replace("RFD_BUTTON_TOP", raised);
 	sheet.replace("RFD_BUTTON_BASE", follow ? raised : surface);
 	if (follow) sheet.replace("#2856cf", host.color(QPalette::Highlight).name())

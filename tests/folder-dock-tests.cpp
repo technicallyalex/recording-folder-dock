@@ -27,6 +27,8 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QEnterEvent>
+#include <QFocusEvent>
+#include <QSplitter>
 #include <QAbstractItemView>
 #include <cstdio>
 #include <cstdlib>
@@ -1175,6 +1177,15 @@ int main(int argc, char **argv)
 		editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
 		app.processEvents();
 		check(editor->focusWidget() == inspector->fieldEditor(1), "validation gives keyboard focus to the invalid inspector field");
+		for (int mode : {1, 2}) {
+			PluginUi::apply(editor, mode); app.processEvents();
+			auto *error = inspector->errorLabel(); error->ensurePolished();
+			check(PluginUi::contrastRatio(error->palette().color(QPalette::WindowText), editor->palette().color(QPalette::Window)) >= 4.5,
+			      "validation text stays readable after switching appearance");
+			const auto match = QRegularExpression("QLineEdit:focus[^}]*border-color: (#[0-9a-fA-F]{6})").match(editor->styleSheet());
+			check(match.hasMatch() && PluginUi::contrastRatio(QColor(match.captured(1)), editor->palette().color(QPalette::Base)) >= 3.0,
+			      "keyboard focus outline has sufficient contrast in light and dark modes");
+		}
 		check(inspector->currentRow() == 1 && inspector->currentField() == 1 && !QFileInfo::exists(notCreated),
 		      "invalid unselected draft receives field focus before any folder creation");
 		inspector->fieldEditor(1)->setText(temp.path());
@@ -1198,6 +1209,10 @@ int main(int argc, char **argv)
 		check(inspector->rowCount() == 1 && inspector->item(0, 1)->text() == betaPath, "picker result for deleted preset does not modify its neighbor");
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		inspector->listView()->clearSelection();
+		check(inspector->findChild<QLabel *>("presetEmptyState")->text().startsWith("Select a preset"), "no-selection hint does not ask users to add a duplicate preset");
+		inspector->selectPreset(0, 3);
+		check(inspector->fieldEditor(3)->nextInFocusChain() == inspector->filenameButton(), "filename field tab order survives clear/reselect reparenting");
+		inspector->listView()->clearSelection();
 		check(!editor->findChild<QPushButton *>("removePreset")->isEnabled() && !editor->findChild<QPushButton *>("usePreset")->isEnabled(),
 		      "row actions require actual list selection");
 		auto *add = editor->findChild<QPushButton *>("addPreset");
@@ -1209,8 +1224,55 @@ int main(int argc, char **argv)
 		check(!editor->findChild<QPushButton *>("usePreset")->isEnabled() && editor->findChild<QPushButton *>("filenameSettings")->isEnabled(),
 		      "empty editor keeps global filename settings available and disables use");
 		check(inspector->findChild<QLabel *>("presetEmptyState")->isVisible(), "empty inspector explains how to add a preset");
+		add->click();
+		check(inspector->fieldEditor(3)->nextInFocusChain() == inspector->filenameButton(), "filename tab order survives deleting final preset and adding first");
+		check(!inspector->filenameButton()->accessibleDescription().isEmpty(), "global filename options scope is exposed without hovering");
+
 		editor->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+
+	{
+		const auto prefs = temp.filePath("preview-no-selection.ini");
+		{
+			QSettings saved(prefs, QSettings::IniFormat);
+			saved.setValue("filenamePreset", true);
+			saved.beginWriteArray("presets", 1); saved.setArrayIndex(0);
+			saved.setValue("name", "Saved preset"); saved.setValue("path", temp.path());
+			saved.setValue("filenameLabel", "STALE_LABEL"); saved.endArray();
+		}
+		config_set_string(profile, "Output", "Mode", "Simple");
+		config_set_string(profile, "SimpleOutput", "FilePath", temp.path().toUtf8().constData());
+		FolderDock dock(nullptr, prefs, {}, true);
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		auto *inspector = editor->findChild<PresetInspector *>("presetInspector");
+		inspector->removeRow(0);
+		inspector->filenameButton()->click();
+		auto *options = editor->findChild<QDialog *>("filenameEditor");
+		check(!options->findChild<QLineEdit *>("filenamePreview")->text().contains("STALE_LABEL"), "preview never resurrects a deleted draft's saved label");
+		check(options->findChild<QLabel *>("filenamePreviewScope")->text().contains("no preset selected"), "preview scope matches empty draft selection");
+		options->reject(); editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+	{
+		PresetInspector inspector(1);
+		inspector.setFont(QFont("Segoe UI", 20));
+		for (int column = 0; column < 4; ++column) inspector.setItem(0, column, new QStandardItem("Long example value"));
+		inspector.selectPreset(0);
+		inspector.resize(540, 500);
+		inspector.show();
+		inspector.findChild<QSplitter *>("presetSplitter")->setSizes({150, 360});
+		for (int pass = 0; pass < 4; ++pass) app.processEvents();
+		auto *button = inspector.filenameButton();
+		auto *field = inspector.fieldEditor(3);
+		check(button->geometry().top() > field->geometry().bottom(), "filename options stack only when narrow large-text fields need space");
+		QFocusEvent focus(QEvent::FocusIn, Qt::TabFocusReason);
+		QApplication::sendEvent(button, &focus);
+		app.processEvents();
+		auto *scroll = inspector.findChild<QScrollArea *>("presetDetailsScroll");
+		const QRect visibleButton(button->mapTo(scroll->viewport(), QPoint()), button->size());
+		check(scroll->viewport()->rect().contains(visibleButton), "keyboard focus scrolls the complete filename button into view");
 	}
 	config_close(profile);
 	std::printf("PASS: %d checks\n", checks);

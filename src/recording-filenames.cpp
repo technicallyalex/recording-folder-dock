@@ -108,17 +108,22 @@ void FolderDock::editFilenames()
 	help(gameDetectionSupported() ? tr("Without a preset label, uses an unambiguous linked game’s executable name. Unlinked game detection is unavailable on Linux.") : tr("Executable detection is unavailable in Flatpak. Preset filename labels still work."));
 #endif
 	auto *previewTitle = new QLabel(editor_ ? tr("Preview — selected preset") : tr("Preview — current destination"), dialog);
+	previewTitle->setObjectName("filenamePreviewScope");
 	layout->addWidget(previewTitle);
 	auto *preview = new QLineEdit(dialog);
 	preview->setObjectName("filenamePreview");
 	preview->setAccessibleName(tr("Example recording filename"));
 	preview->setReadOnly(true);
 	layout->addWidget(preview);
-	auto updatePreview = [this, preset, fallback, preview] {
+	auto updatePreview = [this, preset, fallback, preview, previewTitle] {
 		QString label = activeFilenameLabel();
+		previewTitle->setText(tr("Preview — current destination"));
 		if (editor_) {
 			auto *inspector = editor_->findChild<PresetInspector *>("presetInspector");
-			if (inspector && inspector->currentRow() >= 0 && inspector->item(inspector->currentRow(), 3))
+			label.clear();
+			const bool selected = inspector && inspector->currentRow() >= 0;
+			previewTitle->setText(selected ? tr("Preview — selected preset") : tr("Preview — no preset selected"));
+			if (selected && inspector->item(inspector->currentRow(), 3))
 				label = inspector->item(inspector->currentRow(), 3)->text();
 		}
 		const auto executable = now() - fallbackObservedAt_ <= 6000 ? fallbackExecutable_ : QString();
@@ -129,6 +134,7 @@ void FolderDock::editFilenames()
 	connect(preset, &QPushButton::toggled, dialog, updatePreview);
 	connect(fallback, &QPushButton::toggled, dialog, updatePreview);
 	auto *previewTimer = new QTimer(dialog);
+	previewTimer->setObjectName("filenamePreviewPoll");
 	connect(previewTimer, &QTimer::timeout, dialog, updatePreview);
 	previewTimer->start(2000);
 	updatePreview();

@@ -24,6 +24,8 @@
 #include <QTemporaryDir>
 #include <QToolTip>
 #include <QKeyEvent>
+#include <QFocusEvent>
+#include <QSplitter>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <cstdio>
@@ -259,6 +261,17 @@ int main(int argc, char **argv)
 	  capture(editor, "presets-tall");
 	  editor->resize(720, 420);
 	  capture(editor, "presets-narrow");
+	  auto *compactInspector = editor->findChild<PresetInspector *>("presetInspector");
+	  auto *splitter = compactInspector->findChild<QSplitter *>("presetSplitter");
+	  const auto oldSplitter = splitter->saveState();
+	  splitter->setSizes({310, 360});
+	  for (int pass = 0; pass < 3; ++pass) QApplication::processEvents();
+	  compactInspector->filenameButton()->setFocus();
+	  QFocusEvent focusOptions(QEvent::FocusIn, Qt::TabFocusReason);
+	  QApplication::sendEvent(compactInspector->filenameButton(), &focusOptions);
+	  capture(editor, "presets-compact-filename-focus");
+	  splitter->restoreState(oldSplitter);
+
 	  editor->resize(960, 420);
 
 	  auto *presetCells = editor->findChild<PresetInspector *>("presetInspector");

@@ -350,7 +350,6 @@ void FolderDock::editPresets()
 		if (row >= 0) inspector->removeRow(row);
 	});
 	auto *error = inspector->errorLabel();
-	error->setStyleSheet(dialog->palette().color(QPalette::Window).lightness() < 128 ? "color: #ffb2b7;" : "color: #a01924;");
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, dialog);
 	auto *use = buttons->addButton(tr("Save and use selected"), QDialogButtonBox::ActionRole);
 	use->setObjectName("usePreset");

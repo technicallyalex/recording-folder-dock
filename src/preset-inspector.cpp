@@ -24,6 +24,34 @@ public:
 		if (option->text.trimmed().isEmpty()) option->text = tr("New preset");
 	}
 };
+class FilenameOptionsButton final : public PluginUi::StableButton {
+public:
+	using PluginUi::StableButton::StableButton;
+	bool hasHeightForWidth() const override { return true; }
+	int heightForWidth(int width) const override
+	{
+		return qMax(PluginUi::StableButton::sizeHint().height(),
+			fontMetrics().boundingRect(QRect(0, 0, qMax(40, width - 16), 1000),
+				Qt::TextWordWrap | Qt::TextShowMnemonic, text()).height() + 8);
+	}
+protected:
+	void resizeEvent(QResizeEvent *event) override
+	{
+		PluginUi::StableButton::resizeEvent(event);
+		const int needed = heightForWidth(width());
+		if (minimumHeight() != needed) setMinimumHeight(needed);
+	}
+	void paintEvent(QPaintEvent *) override
+	{
+		QStyleOptionButton option;
+		initStyleOption(&option);
+		option.text.clear();
+		QStylePainter painter(this);
+		painter.drawControl(QStyle::CE_PushButton, option);
+		painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+		painter.drawText(rect().adjusted(8, 4, -8, -4), Qt::AlignCenter | Qt::TextWordWrap | Qt::TextShowMnemonic, text());
+	}
+};
 }
 
 PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
@@ -140,16 +168,19 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	fields_[2]->setPlaceholderText(tr("No game linked"));
 	fields_[3]->setPlaceholderText(tr("No filename label"));
 	fields_[3]->setToolTip(tr("Optional name added before OBS’s filename when enabled in Recording filename options."));
-	filenameOptions_ = new QWidget(content);
+	filenameOptions_ = new PluginUi::ScrollContent;
 	auto *filenameRow = new QHBoxLayout(filenameOptions_);
 	filenameRow->setContentsMargins(0, 0, 0, 0);
 	filenameRow->setSpacing(6);
 	sections_[3]->removeWidget(fields_[3]);
 	filenameRow->addWidget(fields_[3], 1);
-	filenames_ = new PluginUi::StableButton(tr("Recording filename options…"), filenameOptions_);
+	filenames_ = new FilenameOptionsButton(tr("Recording filename options…"), filenameOptions_);
 	filenames_->setObjectName("filenameSettings");
 	filenames_->setToolTip(tr("Choose whether to add preset labels or executable names before OBS’s filename. These options apply to all recordings; filename labels are specific to each preset."));
+	filenames_->setAccessibleDescription(filenames_->toolTip());
+	filenames_->installEventFilter(this);
 	filenameRow->addWidget(filenames_);
+	new PluginUi::ResponsiveActions(filenameOptions_, filenameRow, fields_[3], filenames_);
 	sections_[3]->addWidget(filenameOptions_);
 	form->addStretch();
 	scroll_->setWidget(content);
@@ -157,11 +188,11 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	auto *emptyDetails = new QWidget(details_);
 	emptyLayout_ = new QVBoxLayout(emptyDetails);
 	emptyLayout_->addStretch();
-	auto *emptyHint = new QLabel(tr("Add a preset to configure its recording folder."), emptyDetails);
-	emptyHint->setObjectName("presetEmptyState");
-	emptyHint->setAlignment(Qt::AlignCenter);
-	emptyHint->setWordWrap(true);
-	emptyLayout_->addWidget(emptyHint);
+	emptyHint_ = new QLabel(tr("Add a preset to configure its recording folder."), emptyDetails);
+	emptyHint_->setObjectName("presetEmptyState");
+	emptyHint_->setAlignment(Qt::AlignCenter);
+	emptyHint_->setWordWrap(true);
+	emptyLayout_->addWidget(emptyHint_);
 	emptyLayout_->addStretch();
 	details_->addWidget(emptyDetails);
 	error_ = new QLabel(this);
@@ -193,6 +224,11 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	connect(model_, &QAbstractItemModel::rowsInserted, this, [this] { refreshFields(); emit selectionChanged(); });
 	connect(model_, &QAbstractItemModel::rowsRemoved, this, [this] { refreshFields(); emit selectionChanged(); });
 	connect(clear_, &QPushButton::clicked, fields_[2], &QLineEdit::clear);
+	updateTabOrder();
+	refreshFields();
+}
+void PresetInspector::updateTabOrder()
+{
 	QWidget::setTabOrder(list_, fields_[0]);
 	QWidget::setTabOrder(fields_[0], fields_[1]);
 	QWidget::setTabOrder(fields_[1], browse_);
@@ -201,7 +237,6 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	QWidget::setTabOrder(link_, clear_);
 	QWidget::setTabOrder(clear_, fields_[3]);
 	QWidget::setTabOrder(fields_[3], filenames_);
-	refreshFields();
 }
 
 int PresetInspector::currentRow() const
@@ -241,10 +276,12 @@ void PresetInspector::refreshFields()
 	displayedPreset_ = selectedIndex;
 	listStack_->setCurrentIndex(rowCount() ? 0 : 1);
 	details_->setCurrentIndex(selected ? 0 : 1);
-	if (changedPreset || !filenameOptions_->isVisible()) {
-		if (selected) sections_[3]->addWidget(filenameOptions_);
-		else emptyLayout_->addWidget(filenameOptions_);
+	emptyHint_->setText(rowCount() ? tr("Select a preset to edit its settings.") : tr("Add a preset to configure its recording folder."));
+	auto *destination = selected ? sections_[3] : emptyLayout_;
+	if (destination->indexOf(filenameOptions_) < 0) {
+		destination->addWidget(filenameOptions_);
 		filenameOptions_->show();
+		updateTabOrder();
 	}
 	for (int column = 0; column < 4; ++column) {
 		const QSignalBlocker block(fields_[column]);
@@ -287,6 +324,8 @@ void PresetInspector::refreshValidation()
 }
 bool PresetInspector::eventFilter(QObject *object, QEvent *event)
 {
+	if (event->type() == QEvent::FocusIn && object == filenames_ && scroll_->widget()->isAncestorOf(filenames_))
+		scroll_->ensureWidgetVisible(filenames_, 0, 12);
 	if (event->type() == QEvent::FocusIn)
 		for (int column = 0; column < 4; ++column)
 			if (object == fields_[column]) {
