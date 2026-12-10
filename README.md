@@ -57,7 +57,7 @@ Detection polls locally about every two seconds. It saves only your chosen execu
 
 ## About & updates
 
-The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS tracks the host's light/dark palette. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
+The dock, preset manager and About panel use a consistent custom Qt interface. Choose **Follow OBS**, **Dark** or **Light** under **Appearance** in About & Updates. The choice is saved; Follow OBS uses the host's actual background, input, button, text and accent colors and refreshes when OBS changes theme. Recording and replay options use keyboard-accessible switches. Folder browsing still uses the platform's native dialog.
 
 Open **About & Updates** at the bottom of the dock for the installed version, release notes, repository, issue reporting and license. Automatic stable-release checks run at most once a day and can be disabled. They contact GitHub; no recording paths or game links are sent.
 

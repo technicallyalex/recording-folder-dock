@@ -759,6 +759,12 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 {
 	auto *dock = static_cast<FolderDock *>(data);
 	switch (event) {
+	case OBS_FRONTEND_EVENT_THEME_CHANGED:
+		if (PluginUi::appearance(dock) == 0) {
+			PluginUi::apply(dock, 0);
+			for (auto *dialog : dock->findChildren<QDialog *>()) PluginUi::apply(dialog, 0);
+		}
+		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTING:
 	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
 		dock->recordingStopping_ = false;

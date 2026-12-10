@@ -644,6 +644,27 @@ int main(int argc, char **argv)
 		check(dock.palette().color(QPalette::Window).lightness() < 128, "custom Dark applies independently of host");
 		QSettings persisted(temp.filePath("unlinked-game.ini"), QSettings::IniFormat);
 		check(persisted.value("appearance").toInt() == 1, "custom appearance persists");
+		const auto originalHostPalette = QApplication::palette();
+		auto hostPalette = originalHostPalette;
+		hostPalette.setColor(QPalette::Window, QColor("#31363b"));
+		hostPalette.setColor(QPalette::Base, QColor("#232629"));
+		hostPalette.setColor(QPalette::Button, QColor("#454f58"));
+		hostPalette.setColor(QPalette::Highlight, QColor("#2f6b89"));
+		QApplication::setPalette(hostPalette);
+		appearance->setCurrentIndex(0);
+		event(OBS_FRONTEND_EVENT_THEME_CHANGED);
+		check(dock.palette().color(QPalette::Window) == hostPalette.color(QPalette::Window), "Follow OBS uses exact host background");
+		check(dock.styleSheet().contains("#454f58") && dock.styleSheet().contains("#232629"), "Follow OBS uses host button and input colors");
+		check(dock.palette().color(QPalette::Highlight) == hostPalette.color(QPalette::Highlight), "Follow OBS uses host accent");
+		hostPalette.setColor(QPalette::Window, QColor("#101010"));
+		QApplication::setPalette(hostPalette);
+		event(OBS_FRONTEND_EVENT_THEME_CHANGED);
+		check(dock.palette().color(QPalette::Window) == QColor("#101010"), "OBS theme event updates dock immediately");
+		appearance->setCurrentIndex(1);
+		QApplication::setPalette(originalHostPalette);
+		event(OBS_FRONTEND_EVENT_THEME_CHANGED);
+		check(dock.palette().color(QPalette::Window).lightness() < 128, "explicit Dark override survives host changes");
+
 		button->setFocus();
 		QKeyEvent spaceDown(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
 		QKeyEvent spaceUp(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
