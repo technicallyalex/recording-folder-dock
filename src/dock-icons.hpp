@@ -43,7 +43,7 @@ public:
 		};
 		switch (kind_) {
 		case Logo: {
-			p->setPen(QPen(QColor(palette.color(QPalette::Window).lightness() < 128 ? "#b5b8c1" : "#555962"), 1.1));
+			p->setPen(Qt::NoPen);
 			p->setBrush(QColor("#343434"));
 			QPainterPath folder;
 			folder.moveTo(4, 4); folder.lineTo(9, 4); folder.lineTo(12, 7); folder.lineTo(20, 7);

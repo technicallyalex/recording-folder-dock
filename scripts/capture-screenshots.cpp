@@ -2,6 +2,9 @@
 // Capture the production widgets with isolated sample data, without changing OBS.
 #include "folder-dock.hpp"
 #include "about-updates.hpp"
+#include "dock-icons.hpp"
+#include <QJsonDocument>
+#include <QFile>
 #include <util/config-file.h>
 #include <QApplication>
 #include <QDialog>
@@ -46,6 +49,54 @@ int main(int argc, char **argv)
     return 1;
   }
   app.setStyle("Fusion");
+  if (qEnvironmentVariableIsSet("RFD_THEME_LOGO_PALETTES")) {
+    QFile input(qEnvironmentVariable("RFD_THEME_LOGO_PALETTES"));
+    if (!input.open(QIODevice::ReadOnly)) return 1;
+    const auto rows = QJsonDocument::fromJson(input.readAll()).array();
+    QPixmap board(880, 120 + rows.size() * 100);
+    board.fill(QColor("#f4f4f4"));
+    QPainter painter(&board);
+    painter.setFont(QFont("Segoe UI", 12));
+    painter.setPen(QColor("#222222"));
+    painter.drawText(24, 32, "OBS built-in theme palettes · original 28px logo · no outline");
+    painter.setFont(QFont("Segoe UI", 10));
+    painter.drawText(24, 58, "Colors from installed OBS 33 theme files. Palette comparison, not full OBS screenshots.");
+    painter.drawText(350, 92, "Original charcoal");
+    painter.drawText(610, 92, "Adaptive background");
+    int y = 110;
+    for (const auto &item : rows) {
+      const auto row = item.toObject();
+      auto color = [](QString value) {
+        if (value.startsWith("rgb(")) {
+          const auto values = value.mid(4, value.size() - 5).split(',');
+          return QColor(values[0].toInt(), values[1].toInt(), values[2].toInt());
+        }
+        return QColor(value);
+      };
+      const auto background = color(row["background"].toString());
+      painter.fillRect(QRect(12, y, 856, 92), background);
+      painter.setPen(color(row["text"].toString()));
+      painter.drawText(28, y + 36, row["name"].toString());
+      painter.drawText(28, y + 62, background.name());
+      auto palette = app.palette();
+      palette.setColor(QPalette::Window, Qt::white);
+      app.setPalette(palette);
+      painter.drawPixmap(400, y + 32, DockIcons::icon(DockIcons::Logo).pixmap(28, 28));
+      palette.setColor(QPalette::Window, background);
+      app.setPalette(palette);
+      if (background.lightness() < 128) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#e2e4e9"));
+        painter.drawRoundedRect(QRectF(656, y + 28, 36, 36), 4, 4);
+      }
+      painter.drawPixmap(660, y + 32, DockIcons::icon(DockIcons::Logo).pixmap(28, 28));
+      y += 100;
+    }
+    painter.end();
+    QDir().mkpath(QString::fromLocal8Bit(argv[1]));
+    return board.save(QDir(QString::fromLocal8Bit(argv[1])).filePath("obs-theme-logo-comparison.png")) ? 0 : 1;
+  }
+
   app.setFont(QFont("Segoe UI", 10));
   QPalette palette;
   palette.setColor(QPalette::Window, QColor("#1d1f26"));

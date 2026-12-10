@@ -256,11 +256,14 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	footer->setContentsMargins(2, 4, 2, 0);
 	auto *brand = new QPushButton(this);
 	brand->setIcon(DockIcons::icon(DockIcons::Logo));
-	brand->setIconSize(QSize(44, 44));
+	brand->setIconSize(QSize(28, 28));
 	brand->setAccessibleName(tr("About Recording Folder Dock"));
 	brand->setToolTip(tr("About & Updates"));
-	brand->setFixedSize(52, 52);
-	brand->setStyleSheet(aboutButton->styleSheet());
+	brand->setFixedSize(36, 36);
+	const bool darkLogoSurface = palette().color(QPalette::Window).lightness() < 128;
+	brand->setStyleSheet(darkLogoSurface
+		? "QPushButton { border: none; border-radius: 4px; background: #e2e4e9; padding: 0; } QPushButton:hover { background: white; }"
+		: "QPushButton { border: none; border-radius: 4px; background: transparent; padding: 0; } QPushButton:hover { background: #e2e4e9; }");
 	footer->addWidget(brand);
 	footer->addStretch();
 	footer->addWidget(aboutButton);

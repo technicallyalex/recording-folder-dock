@@ -61,8 +61,10 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	layout->setSpacing(12);
 	auto *identity = new QHBoxLayout;
 	auto *logo = new QLabel(this);
-	logo->setPixmap(DockIcons::icon(DockIcons::Logo).pixmap(QSize(96, 96), devicePixelRatioF()));
-	logo->setFixedSize(96, 96);
+	logo->setPixmap(DockIcons::icon(DockIcons::Logo).pixmap(QSize(56, 56), devicePixelRatioF()));
+	logo->setFixedSize(72, 72);
+	logo->setAlignment(Qt::AlignCenter);
+	if (darkAppearance) logo->setStyleSheet("QLabel { background: #e2e4e9; border-radius: 6px; }");
 	identity->setSpacing(18);
 	identity->addWidget(logo);
 	auto *name = new QLabel(tr("<b>Recording Folder Dock</b><br>Version %1").arg(RFD_VERSION), this);
