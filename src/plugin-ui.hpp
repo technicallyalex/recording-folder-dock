@@ -182,7 +182,6 @@ QPushButton#aboutUpdatesButton { background: transparent; border: none; padding:
 QPushButton#aboutUpdatesButton:hover { background: %3; }
 QPushButton#presets, QPushButton#recents { text-align: center; padding-left: 26px; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
-QPushButton#brandButton { background: transparent; border: none; padding: 0; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
 QLineEdit#presetCellEditor { background: %3; color: %1; border: 2px solid #7fa7ff; border-radius: 2px; padding: 2px 4px; selection-background-color: #2856cf; selection-color: white; }

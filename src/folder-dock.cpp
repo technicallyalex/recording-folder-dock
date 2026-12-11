@@ -303,20 +303,12 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	layout->addWidget(footerLine);
 	auto *footer = new QHBoxLayout;
 	footer->setContentsMargins(2, 4, 2, 0);
-	auto *brand = new PluginUi::StableButton({}, this);
-	brand->setObjectName("brandButton");
-	DockIcons::set(brand, DockIcons::LogoBadge);
-	brand->setIconSize(QSize(24, 24));
-	brand->setAccessibleName(tr("About Recording Folder Dock"));
-	brand->setToolTip(tr("About & Updates"));
-	brand->setFixedSize(28, 28);
-
-	footer->addWidget(brand);
-	footer->addStretch();
-	footer->addWidget(aboutButton);
+	DockIcons::set(aboutButton, DockIcons::LogoBadge);
+	aboutButton->setIconSize(QSize(24, 24));
+	aboutButton->setMinimumHeight(32);
+	footer->addWidget(aboutButton, 1);
 	layout->addLayout(footer);
 	layout->addStretch();
-	connect(brand, &QPushButton::clicked, aboutButton, &QPushButton::click);
 	connect(aboutButton, &QPushButton::clicked, about, [about] { about->show(); about->raise(); about->activateWindow(); });
 	loadLocations();
 	if ((gameAuto_->isChecked() && gameAuto_->isEnabled()) || prefixFallback_) {
