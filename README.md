@@ -38,6 +38,8 @@ Open **+** to manage presets. Select one in the left list, then edit its name, r
 
 Saving a new or changed path creates missing folders. The active preset's folder is also recreated in the background if it is deleted and its original drive is available. The editor remembers its size and list width.
 
+![Preset manager with a preset list, folder and game fields, and recording filename options](media/presets.png)
+
 The folder indicator shows a check for reported read/write access, a cross for an unavailable or restricted folder, and a neutral state while checking. It does not guarantee free space or a successful recording. Errors appear in a dismissible message.
 
 Destinations belong to the active OBS profile; presets, recents and preferences are shared. Existing files stay where they are. Simple, Advanced Standard and Custom FFmpeg **Output to File** are supported.
@@ -90,6 +92,8 @@ OBS keeps its filename format, container and space-handling settings. Naming app
 ## Appearance and updates
 
 Open **About & Updates** at the bottom of the dock to choose **Follow OBS**, **Dark** or **Light**, view the installed version and release notes, or check for updates. Controls adapt to the dock width and text size.
+
+![About and Updates panel with version information, update checks and appearance settings](media/about.png)
 
 Optional automatic update checks contact GitHub at most once a day; recording paths and game links are not sent. On Windows and native Linux, **Update and restart OBS** downloads a verified package and can close and reopen OBS. Recording, streaming, replay and virtual camera must be stopped first; the updater does not stop them for you. Flatpak updates use Flatpak or your software manager.
 
