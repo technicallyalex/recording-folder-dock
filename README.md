@@ -8,7 +8,7 @@ Manage where OBS records, switch presets by game, and automatically add the game
 
 [**Download latest release**](https://github.com/technicallyalex/recording-folder-dock/releases/latest) · [Release notes](https://github.com/technicallyalex/recording-folder-dock/releases/tag/v1.11.1) · [Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues)
 
-![Recording Folder Dock with folder controls, presets and recording toggles](media/dock.png)
+![Recording Folder Dock with folder controls, presets and recording toggles](media/dock-overview.png)
 
 ## Install
 

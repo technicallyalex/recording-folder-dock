@@ -210,7 +210,7 @@ int main(int argc, char **argv)
 				QApplication::processEvents();
 			ok = widget->grab().save(output.filePath(name + ".png")) && ok;
 		};
-		capture(&dock, "dock");
+		capture(&dock, "dock-overview");
 		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
 		auto *about = static_cast<AboutUpdates *>(dock.findChild<QDialog *>("aboutUpdates"));
 		capture(about, "about");
