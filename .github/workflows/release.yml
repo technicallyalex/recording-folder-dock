@@ -51,6 +51,8 @@ jobs:
             echo 'Release already exists; refusing to replace assets.' >&2
             exit 1
           fi
+          notes=".github/release-notes/$RELEASE_TAG.md"
+          test -f "$notes"
           gh release create "$RELEASE_TAG" release/* --verify-tag --draft \
-            --title "Recording Folder Dock $RELEASE_TAG" --generate-notes
+            --title "Recording Folder Dock $RELEASE_TAG" --notes-file "$notes"
           gh release edit "$RELEASE_TAG" --draft=false --latest

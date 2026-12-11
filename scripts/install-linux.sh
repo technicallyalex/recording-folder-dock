@@ -7,12 +7,13 @@ if pgrep -x obs >/dev/null; then
     exit 1
 fi
 plugin=recording-folder-dock/recording-folder-dock.so
-[[ -f "$plugin" && -f recording-folder-dock/data/locale/en-US.ini ]] || { echo 'Extract the Linux package before running this installer.' >&2; exit 1; }
+helper=recording-folder-dock/rfd-filesystem-helper
+[[ -f "$plugin" && -x "$helper" && -f recording-folder-dock/data/locale/en-US.ini ]] || { echo 'Extract the Linux package before running this installer.' >&2; exit 1; }
 version=$(obs --version)
 [[ $version =~ ([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 33 )) || {
     echo 'This package requires OBS 33 or newer. Use plugin v1.4.0 for OBS 31.1-32.' >&2; exit 1;
 }
-if ! dependencies=$(ldd "$plugin" 2>&1) || grep -q 'not found' <<< "$dependencies"; then
+if ! dependencies=$({ ldd "$plugin" && ldd "$helper"; } 2>&1) || grep -q 'not found' <<< "$dependencies"; then
     printf '%s\n' "$dependencies" >&2
     echo 'This build does not match your installed OBS/Qt libraries. Build from source on this distribution.' >&2
     exit 1
@@ -41,9 +42,11 @@ backup=$(mktemp -d "$backup_root/install-XXXXXXXX")
 [[ ! -e $destination ]] || cp -a "$destination" "$backup/previous-install"
 [[ ! -e $legacy || $legacy == "$destination" ]] || cp -a "$legacy" "$backup/legacy-install"
 install -Dm755 "$plugin" "$destination/recording-folder-dock.so"
+install -Dm755 "$helper" "$destination/rfd-filesystem-helper"
 mkdir -p "$destination/data"
 cp -R recording-folder-dock/data/. "$destination/data/"
 cmp "$plugin" "$destination/recording-folder-dock.so"
+cmp "$helper" "$destination/rfd-filesystem-helper"
 # Remove only the known old module, leaving any other files and all settings intact.
 if [[ $legacy != "$destination" ]]; then
     rm -f -- "$legacy/bin/64bit/recording-folder-dock.so"

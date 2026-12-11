@@ -63,7 +63,8 @@ Recording Folder Dock for Windows x64
 3. Start OBS and enable Docks > Recording Folder.
 
 Requires 64-bit OBS 33 or newer. The DLL belongs directly inside
-recording-folder-dock, next to data (not bin\64bit). The installer backs up
+recording-folder-dock, next to data and rfd-filesystem-helper.exe (not bin\64bit).
+Keep these files together. The installer backs up
 previous files and removes this plugin's legacy copies.
 
 Manual install: copy recording-folder-dock into C:\ProgramData\obs-studio\plugins\.

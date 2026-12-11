@@ -11,11 +11,13 @@ class QPushButton;
 class QTextBrowser;
 class QCheckBox;
 class AboutUpdates final : public QDialog {
+	Q_OBJECT
 public:
 	AboutUpdates(QWidget *parent, const QString &settingsFile, std::function<bool()> busy);
 	void check(bool automatic = false);
 	void preview(const QJsonObject &release);
 	std::function<void(bool)> updateAvailable;
+
 private:
 	void render(const QJsonObject &release);
 	void install();

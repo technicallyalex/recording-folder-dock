@@ -12,23 +12,24 @@
 #include <QHash>
 #include <QThreadPool>
 #include "folder-health.hpp"
+#include "filesystem-probe.hpp"
 #include "game-detection.hpp"
 
 class QMenu;
 class QDialog;
 
 class QFileDialog;
-class QFileSystemWatcher;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTimer;
 
 class FolderDock final : public QWidget {
+	Q_OBJECT
 public:
 	explicit FolderDock(QWidget *parent = nullptr, const QString &settingsFile = {},
 			    std::function<qint64()> clock = {}, bool synchronousChecks = false,
-			    std::function<GameSnapshot()> gameProbe = {});
+			    std::function<GameSnapshot()> gameProbe = {}, const QString &probeProgram = {});
 	~FolderDock() override;
 	bool applyFolder(const QString &folder, QString &error);
 	void refresh();
@@ -39,10 +40,24 @@ private:
 	void selectDestination();
 	void finishSelection(const QString &folder);
 	void editPresets();
+	void editFilenames();
+	void prepareRecordingFilename();
+	void restoreRecordingFilename();
+	QString activeFilenameLabel() const;
+	QHash<QString, QString> filenameLabels_;
+	bool prefixPreset_ = false;
+	bool prefixFallback_ = false;
+	QString fallbackExecutable_;
+	qint64 fallbackObservedAt_ = -10000;
+	QString originalFilenameFormat_;
+	QString suppliedFilenameFormat_;
+	bool originalFilenameUser_ = false;
+	bool filenameOverride_ = false;
 	void loadLocations();
 	bool saveLocations(const QList<QPair<QString, QString>> *candidate = nullptr,
 			   const QHash<QString, FolderVolume> *bindings = nullptr,
-			   const QHash<QString, QString> *games = nullptr);
+			   const QHash<QString, QString> *games = nullptr,
+			   const QHash<QString, QString> *labels = nullptr);
 	void updateLocations();
 	void updatePresetMenu();
 	void scanGames();
@@ -64,14 +79,18 @@ private:
 	void invalidateFolderHealth();
 	void acceptFolderHealth(const FolderHealth &health, unsigned long long revision);
 	qint64 now() const;
-	enum class Operation { Idle, Stopping, Choosing, Restarting };
+	enum class Operation { Idle, Checking, Stopping, Choosing, Resuming };
 	Operation operation_ = Operation::Idle;
 	std::function<qint64()> clock_;
 	QElapsedTimer lifetime_;
 	bool synchronousChecks_;
-	QThreadPool healthPool_;
+	FilesystemProbe *healthProbe_;
+	FilesystemProbe *selectionProbe_;
+	FilesystemProbe *editorProbe_;
+	FolderHealth validatedSelection_;
+	unsigned long long selectionGeneration_ = 0;
+	void preflight(const QString &folder, bool createMissing, std::function<void()> ready);
 	bool healthPending_ = false;
-	std::shared_ptr<std::atomic_bool> healthCancel_;
 	QString healthPath_;
 	qint64 nextHealthCheck_ = 0;
 	int healthFailures_ = 0;
@@ -79,11 +98,12 @@ private:
 	QHash<QString, FolderVolume> volumes_;
 	void openPicker();
 	void continueFolderChange();
-	void continueReplayRestart();
-	void beginReplayRestart(bool defer = false);
+	void beginRecordingResume();
+	void continueRecordingResume();
+	void cancelRecordingHandoff();
 	QString unavailableReason(bool ignoreOutputs = false) const;
+	QString destinationIdentity() const;
 	QLineEdit *path_;
-	QFileSystemWatcher *folderWatcher_;
 	QString recoveryError_;
 	QLabel *folderAccess_;
 	QWidget *noticePanel_;
@@ -93,28 +113,31 @@ private:
 	QPushButton *choose_;
 	QPushButton *open_;
 	QPushButton *automatic_;
+	QPushButton *resumeRecording_;
 	QPushButton *editPresets_;
 	QPushButton *presets_;
 	QMenu *presetMenu_;
 	QPushButton *recents_;
 	QMenu *recentMenu_;
 	QPointer<QDialog> editor_;
+	QByteArray presetGeometry_;
+	QByteArray presetSplitter_;
 	std::unique_ptr<QSettings> settings_;
 	QList<QPair<QString, QString>> locations_;
 	QStringList recentPaths_;
 	QString pendingFolder_;
 	qint64 stopStartedAt_ = 0;
+	bool resumeAfterSwitch_ = false;
+	bool resumeRequested_ = false;
+	qint64 resumeStartedAt_ = 0;
+	unsigned long long handoffRevision_ = 0;
+	QString handoffFolder_;
+	QString handoffKey_;
 	QTimer *changePoll_;
-	qint64 restartStartedAt_ = 0;
-	int restartAttempts_ = 0;
-	unsigned long long restartRevision_ = 0;
-	QString restartFolder_;
-	QString restartKey_;
-	bool automaticChange_ = false;
 	bool recordingStopping_ = false;
+	bool replayStarting_ = false;
 	bool replayStopping_ = false;
 	bool stopRecordingRequested_ = false;
-	bool stopReplayRequested_ = false;
 	QString notice_;
 	QPointer<QFileDialog> picker_;
 	bool recordingBusy_ = false;

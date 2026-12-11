@@ -80,6 +80,8 @@ function(target_install_resources target)
       DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/data/"
       DESTINATION ${_plugin_data_root}/${target}
       USE_SOURCE_PERMISSIONS
+      PATTERN "*.py" EXCLUDE
+      PATTERN "README.md" EXCLUDE
     )
 
     add_custom_command(

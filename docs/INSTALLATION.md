@@ -10,7 +10,7 @@ Extract the Windows ZIP. Open PowerShell as Administrator, change to the extract
 .\install-windows.ps1
 ```
 
-The installer puts the DLL at `C:\ProgramData\obs-studio\plugins\recording-folder-dock\recording-folder-dock.dll`, beside `data`.
+The installer puts the DLL at `C:\ProgramData\obs-studio\plugins\recording-folder-dock\recording-folder-dock.dll`, beside `data` and `rfd-filesystem-helper.exe`. Keep the extracted plugin folder together; the helper is required for folder checks.
 
 For a custom OBS installation:
 
@@ -24,7 +24,7 @@ For portable OBS:
 .\install-windows.ps1 -Portable -ObsPath "D:\OBS"
 ```
 
-Portable plugins belong under `<OBS root>\plugins\recording-folder-dock\`, with the same adjacent DLL/data layout. Portable OBS does not use the ProgramData copy.
+Portable plugins belong under `<OBS root>\plugins\recording-folder-dock\`, with the same adjacent DLL/helper/data layout. Portable OBS does not use the ProgramData copy.
 
 The installer backs up previous plugin files under `C:\ProgramData\obs-studio\plugin-backups\recording-folder-dock\` (portable: `<OBS root>\plugin-backups\recording-folder-dock\`) before removing this plugin's known legacy copies. Presets and OBS settings are not removed. Keep one plugin copy per OBS installation.
 
@@ -32,7 +32,7 @@ If cleanup reports an error, check the [troubleshooting guide](TROUBLESHOOTING.m
 
 ## Native Linux
 
-Extract the native Linux archive and run `bash install-linux.sh` from the extracted folder. It installs the `.so` beside `data` under `${XDG_DATA_HOME:-$HOME/.local/share}/obs-studio/plugins/recording-folder-dock/`.
+Extract the native Linux archive and run `bash install-linux.sh` from the extracted folder. It installs the `.so` and required `rfd-filesystem-helper` beside `data` under `${XDG_DATA_HOME:-$HOME/.local/share}/obs-studio/plugins/recording-folder-dock/`.
 
 The installer checks OBS version and linked dependencies, backs up the old per-user folder, and removes its old module. Distribution-managed system copies should be removed through their package manager. Backups are under the same `obs-studio/plugin-backups/recording-folder-dock/` data root. The binary targets Ubuntu 24.04 with the OBS PPA; other distributions may need to [build from source](DEVELOPMENT.md).
 

@@ -18,6 +18,8 @@ class LinuxInstallerTests(unittest.TestCase):
         plugin = self.package / "recording-folder-dock"
         (plugin / "data/locale").mkdir(parents=True)
         (plugin / "recording-folder-dock.so").write_bytes(b"new plugin")
+        (plugin / "rfd-filesystem-helper").write_bytes(b"helper")
+        (plugin / "rfd-filesystem-helper").chmod(0o755)
         (plugin / "data/locale/en-US.ini").write_text("locale")
         (self.package / "install-linux.sh").write_bytes((ROOT / "scripts/install-linux.sh").read_bytes())
         self.bin = self.root / "bin"
@@ -38,6 +40,12 @@ class LinuxInstallerTests(unittest.TestCase):
         return subprocess.run(["bash", str(self.package / "install-linux.sh")], env=self.env,
                               capture_output=True, text=True)
 
+    def test_missing_helper_is_rejected(self):
+        (self.package / "recording-folder-dock/rfd-filesystem-helper").unlink()
+        result = self.run_installer()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.dest.exists())
+
     def test_migration_and_repeat_install(self):
         old = self.legacy / "bin/64bit/recording-folder-dock.so"
         old.parent.mkdir(parents=True)
@@ -48,6 +56,7 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.dest / "recording-folder-dock.so").read_bytes(), b"new plugin")
         self.assertEqual((self.dest / "data/locale/en-US.ini").read_text(), "locale")
+        self.assertEqual((self.dest / "rfd-filesystem-helper").read_bytes(), b"helper")
         self.assertFalse(old.exists())
         self.assertTrue(other.exists())
         backups = list((self.root / "data/obs-studio/plugin-backups").rglob("recording-folder-dock.so"))

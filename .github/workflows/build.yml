@@ -71,5 +71,8 @@ jobs:
       - uses: actions/upload-artifact@v5
         with:
           name: recording-folder-dock-flatpak-x86_64
-          path: dist/recording-folder-dock-*-flatpak-x86_64.flatpak
+          path: |
+            dist/recording-folder-dock-*-flatpak-x86_64.flatpak
+            dist/recording-folder-dock-*-flatpak-x86_64-BUILD-INFO.txt
+            dist/recording-folder-dock-*-flatpak-x86_64-manifest.json
           if-no-files-found: error

@@ -22,7 +22,9 @@ namespace PluginUi {
 inline double contrastRatio(const QColor &a, const QColor &b)
 {
 	auto luminance = [](const QColor &color) {
-		auto linear = [](double v) { return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4); };
+		auto linear = [](double v) {
+			return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4);
+		};
 		return .2126 * linear(color.redF()) + .7152 * linear(color.greenF()) + .0722 * linear(color.blueF());
 	};
 	const double x = luminance(a), y = luminance(b);
@@ -32,11 +34,14 @@ inline QColor readableLink(const QColor &background, const QColor &accent, const
 {
 	for (int step = 0; step <= 10; ++step) {
 		const double t = step / 10.;
-		QColor candidate = QColor::fromRgbF(accent.redF() * (1-t) + foreground.redF() * t,
-			accent.greenF() * (1-t) + foreground.greenF() * t, accent.blueF() * (1-t) + foreground.blueF() * t);
-		if (contrastRatio(background, candidate) >= 4.5) return candidate;
+		QColor candidate = QColor::fromRgbF(accent.redF() * (1 - t) + foreground.redF() * t,
+						    accent.greenF() * (1 - t) + foreground.greenF() * t,
+						    accent.blueF() * (1 - t) + foreground.blueF() * t);
+		if (contrastRatio(background, candidate) >= 4.5)
+			return candidate;
 	}
-	return contrastRatio(background, Qt::white) > contrastRatio(background, Qt::black) ? QColor(Qt::white) : QColor(Qt::black);
+	return contrastRatio(background, Qt::white) > contrastRatio(background, Qt::black) ? QColor(Qt::white)
+											   : QColor(Qt::black);
 }
 class DockMinimum final : public QObject {
 public:
@@ -44,21 +49,27 @@ public:
 	{
 		content->installEventFilter(this);
 	}
+
 protected:
 	bool eventFilter(QObject *, QEvent *event) override
 	{
-		if ((event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize || event->type() == QEvent::FontChange) && !queued_) {
+		if ((event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize ||
+		     event->type() == QEvent::FontChange) &&
+		    !queued_) {
 			queued_ = true;
 			QTimer::singleShot(0, this, [this] {
 				queued_ = false;
 				auto *layout = content_->layout();
-				const int needed = qMax(layout->minimumSize().height(), layout->totalHeightForWidth(dock_->width()));
+				const int needed = qMax(layout->minimumSize().height(),
+							layout->totalHeightForWidth(dock_->width()));
 				const int minimum = qMax(300, needed);
-				if (dock_->minimumHeight() != minimum) dock_->setMinimumHeight(minimum);
+				if (dock_->minimumHeight() != minimum)
+					dock_->setMinimumHeight(minimum);
 			});
 		}
 		return false;
 	}
+
 private:
 	QWidget *dock_, *content_;
 	bool queued_ = false;
@@ -71,10 +82,14 @@ public:
 class ResponsiveActions final : public QObject {
 public:
 	ResponsiveActions(QWidget *content, QBoxLayout *layout, QWidget *first, QWidget *second)
-		: QObject(content), layout_(layout), first_(first), second_(second)
+		: QObject(content),
+		  layout_(layout),
+		  first_(first),
+		  second_(second)
 	{
 		content->installEventFilter(this);
 	}
+
 protected:
 	bool eventFilter(QObject *object, QEvent *event) override
 	{
@@ -82,12 +97,15 @@ protected:
 			auto *content = static_cast<QWidget *>(object);
 			const auto margins = content->layout()->contentsMargins();
 			const int available = content->width() - margins.left() - margins.right();
-			const int required = first_->minimumSizeHint().width() + second_->minimumSizeHint().width() + layout_->spacing();
+			const int required = qMax(first_->minimumSizeHint().width(), first_->sizeHint().width()) +
+					     second_->minimumSizeHint().width() + layout_->spacing();
 			const auto direction = available < required ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
-			if (layout_->direction() != direction) layout_->setDirection(direction);
+			if (layout_->direction() != direction)
+				layout_->setDirection(direction);
 		}
 		return false;
 	}
+
 private:
 	QBoxLayout *layout_;
 	QWidget *first_, *second_;
@@ -95,15 +113,20 @@ private:
 class StableButton : public QPushButton {
 public:
 	StableButton(const QString &text = {}, QWidget *parent = nullptr, Qt::TextElideMode mode = Qt::ElideRight)
-		: QPushButton(text, parent), mode_(mode) {}
+		: QPushButton(text, parent),
+		  mode_(mode)
+	{
+	}
 	QSize sizeHint() const override
 	{
 		auto result = QPushButton::sizeHint();
 		const int iconWidth = icon().isNull() ? 0 : iconSize().width() + (text().isEmpty() ? 0 : 6);
-		result.setWidth(qMax(result.width(), fontMetrics().size(Qt::TextShowMnemonic, text()).width() + iconWidth + (menu() ? 52 : 16)));
+		result.setWidth(qMax(result.width(), fontMetrics().size(Qt::TextShowMnemonic, text()).width() +
+							     iconWidth + (menu() ? 52 : 16)));
 		return result;
 	}
 	QSize minimumSizeHint() const override { return sizeHint(); }
+
 protected:
 	void paintEvent(QPaintEvent *) override
 	{
@@ -119,10 +142,17 @@ protected:
 		const auto label = fontMetrics().elidedText(text(), mode_, qMax(0, width() - inset * 2 - iconWidth));
 		const int labelWidth = fontMetrics().size(Qt::TextShowMnemonic, label).width();
 		const int start = (width() - labelWidth - iconWidth) / 2;
-		if (!icon().isNull()) icon().paint(&painter, QRect(start, (height() - iconSize().height()) / 2, iconSize().width(), iconSize().height()), Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
-		painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
-		painter.drawText(QRect(start + iconWidth, 0, labelWidth, height()), Qt::AlignCenter | Qt::TextShowMnemonic, label);
+		if (!icon().isNull())
+			icon().paint(&painter,
+				     QRect(start, (height() - iconSize().height()) / 2, iconSize().width(),
+					   iconSize().height()),
+				     Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+		painter.setPen(
+			palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+		painter.drawText(QRect(start + iconWidth, 0, labelWidth, height()),
+				 Qt::AlignCenter | Qt::TextShowMnemonic, label);
 	}
+
 private:
 	Qt::TextElideMode mode_;
 };
@@ -131,14 +161,17 @@ inline void apply(QWidget *root, int mode)
 {
 	const auto host = QApplication::palette();
 	const bool follow = mode == 0;
-	const bool light = mode == 2 || (mode == 0 && QApplication::palette().color(QPalette::Window).lightness() >= 128);
+	const bool light = mode == 2 ||
+			   (mode == 0 && QApplication::palette().color(QPalette::Window).lightness() >= 128);
 	root->setProperty("rfdAppearance", mode);
 	root->setProperty("rfdLight", light);
 	const QString bg = follow ? host.color(QPalette::Window).name() : light ? "#f4f5f7" : "#202124";
 	const QString surface = follow ? host.color(QPalette::Base).name() : light ? "#ffffff" : "#303236";
 	const QString raised = follow ? host.color(QPalette::Button).name() : light ? "#e7e9ed" : "#3a3d42";
 	const QString text = follow ? host.color(QPalette::WindowText).name() : light ? "#20232a" : "#f1f2f5";
-	const QString muted = follow ? host.color(QPalette::Disabled, QPalette::Text).name() : light ? "#555d6c" : "#bdc1cb";
+	const QString muted = follow  ? host.color(QPalette::Disabled, QPalette::Text).name()
+			      : light ? "#555d6c"
+				      : "#bdc1cb";
 	const QString border = follow ? host.color(QPalette::Light).name() : light ? "#a6acb7" : "#565a60";
 	QPalette palette = follow ? host : root->palette();
 	palette.setColor(QPalette::Window, QColor(bg));
@@ -153,7 +186,8 @@ inline void apply(QWidget *root, int mode)
 	palette.setColor(QPalette::Mid, QColor(border));
 	palette.setColor(QPalette::Light, QColor(border));
 	palette.setColor(QPalette::Link, follow ? host.color(QPalette::Link) : QColor(light ? "#1459a8" : "#78b7ff"));
-	palette.setColor(QPalette::LinkVisited, follow ? host.color(QPalette::LinkVisited) : QColor(light ? "#1459a8" : "#78b7ff"));
+	palette.setColor(QPalette::LinkVisited,
+			 follow ? host.color(QPalette::LinkVisited) : QColor(light ? "#1459a8" : "#78b7ff"));
 	palette.setColor(QPalette::Disabled, QPalette::Text, QColor(muted));
 	palette.setColor(QPalette::Disabled, QPalette::ButtonText, QColor(muted));
 	root->setPalette(palette);
@@ -171,21 +205,42 @@ QPushButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_
 QPushButton:hover { background: %5; border-color: %6; }
 QPushButton:pressed { background: %2; }
 QPushButton:focus { border: 1px solid #7fa7ff; }
+QPushButton[presetQuietAction="true"] { background: transparent; border: 1px solid transparent; }
+QPushButton[presetQuietAction="true"]:hover { background: %5; }
+QPushButton[presetQuietAction="true"]:focus { border: 1px solid #7fa7ff; }
 QPushButton:disabled { color: %6; background: %2; }
-QPushButton:checked, QPushButton#installUpdate { background: #2856cf; color: white; border-color: #6687e1; }
+QPushButton#chooseFolder:disabled, QPushButton#editPresets:disabled, QPushButton#presets:disabled, QPushButton#recents:disabled { background: qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 RFD_BUTTON_TOP,stop:1 RFD_BUTTON_BASE); }
+QPushButton:checked, QPushButton#installUpdate, QPushButton#filenameSave { background: #2856cf; color: white; border-color: #6687e1; }
 QPushButton#autoGamePreset, QPushButton#automaticFolderChange { padding: 0; border: none; background: transparent; }
 QPushButton#aboutUpdatesButton { background: transparent; border: none; padding: 4px; }
 QPushButton#aboutUpdatesButton:hover { background: %3; }
 QPushButton#presets, QPushButton#recents { text-align: center; padding-left: 26px; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
-QPushButton#brandButton { background: transparent; border: none; padding: 0; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
+QLineEdit#presetCellEditor { background: %3; color: %1; border: 2px solid #7fa7ff; border-radius: 2px; padding: 2px 4px; selection-background-color: #2856cf; selection-color: white; }
 QComboBox::drop-down { border: none; width: 24px; }
 QMenu, QComboBox QAbstractItemView { background: %3; color: %1; border: 1px solid %4; padding: 4px; selection-background-color: #2856cf; selection-color: white; }
 QMenu::item { padding: 7px 16px; border-radius: 3px; }
 QMenu::item:selected { background: #2856cf; color: white; }
-QTableWidget { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; gridline-color: %4; selection-background-color: #2856cf; selection-color: white; }
+QListView#presetList { background: %3; color: %1; border: 1px solid %4; border-radius: 3px; selection-background-color: #2856cf; selection-color: white; }
+QListView#presetList::item { padding: 8px 7px; }
+QListView#presetList::item:selected { background: #2856cf; color: white; }
+QListView#presetList::item:focus { border: 1px solid #7fa7ff; }
+QLabel#presetSelectionHeading { font-weight: 600; }
+QLabel#presetError { color: RFD_ERROR; }
+QListView#presetList::item:selected:focus { border: 1px solid RFD_SELECTED_FOCUS; }
+QScrollArea#presetDetailsScroll { border: none; background: %2; }
+QSplitter#presetSplitter::handle { background: transparent; width: 6px; }
+QSplitter#presetSplitter::handle:hover { background: %4; }
+QScrollBar#presetScrollBar:vertical { background: %2; width: 10px; margin: 0; }
+QScrollBar#presetScrollBar:horizontal { background: %2; height: 10px; margin: 0; }
+QScrollBar#presetScrollBar::handle { background: %6; border-radius: 4px; }
+QScrollBar#presetScrollBar::handle:vertical { min-height: 24px; }
+QScrollBar#presetScrollBar::handle:horizontal { min-width: 24px; }
+QScrollBar#presetScrollBar::handle:hover { background: #2856cf; }
+QScrollBar#presetScrollBar::add-line, QScrollBar#presetScrollBar::sub-line { width: 0; height: 0; border: none; background: transparent; }
+QScrollBar#presetScrollBar::add-page, QScrollBar#presetScrollBar::sub-page { background: transparent; }
 QHeaderView::section { background: %5; color: %1; padding: 9px 7px; border: none; border-right: 1px solid %4; border-bottom: 1px solid %4; font-weight: 600; }
 QTextBrowser#releaseNotes { background: %2; border: none; padding: 0; }
 QFrame[frameShape="4"], QFrame[frameShape="5"] { color: %4; background: %4; max-height: 1px; border: none; }
@@ -194,13 +249,21 @@ QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid %4; border-r
 QCheckBox::indicator:checked { background: #2856cf; image: url(:/updates/check.svg); }
 QComboBox::down-arrow { image: url(:/updates/chevron.svg); width: 12px; height: 12px; }
 QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
- )").arg(text, bg, surface, border, raised, muted);
+ )")
+				.arg(text, bg, surface, border, raised, muted);
+	sheet.replace("#7fa7ff",
+		      readableLink(QColor(surface), palette.color(QPalette::Highlight), QColor(text)).name());
+	sheet.replace("RFD_ERROR", light ? "#a01924" : "#ffb2b7");
+	sheet.replace("RFD_SELECTED_FOCUS", readableLink(palette.color(QPalette::Highlight),
+							 palette.color(QPalette::HighlightedText), QColor(text))
+						    .name());
 	sheet.replace("RFD_BUTTON_TOP", raised);
 	sheet.replace("RFD_BUTTON_BASE", follow ? raised : surface);
-	if (follow) sheet.replace("#2856cf", host.color(QPalette::Highlight).name())
-		.replace("#6687e1", host.color(QPalette::Highlight).lighter(130).name())
-		.replace("#7fa7ff", host.color(QPalette::Highlight).lighter(130).name())
-		.replace("color: white", "color: " + host.color(QPalette::HighlightedText).name());
+	if (follow)
+		sheet.replace("#2856cf", host.color(QPalette::Highlight).name())
+			.replace("#6687e1", host.color(QPalette::Highlight).lighter(130).name())
+			.replace("#7fa7ff", host.color(QPalette::Highlight).lighter(130).name())
+			.replace("color: white", "color: " + host.color(QPalette::HighlightedText).name());
 	root->setStyleSheet(sheet);
 	// Reapply after repolishing: Qt may restore the previous stylesheet's saved palette.
 	root->setPalette(palette);
@@ -211,9 +274,14 @@ QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
 		auto popupPalette = palette;
 		const auto selection = palette.color(QPalette::Highlight);
 		if (contrastRatio(selection, palette.color(QPalette::HighlightedText)) < 4.5)
-			popupPalette.setColor(QPalette::HighlightedText, contrastRatio(selection, Qt::white) > contrastRatio(selection, Qt::black) ? QColor(Qt::white) : QColor(Qt::black));
-		view->setStyleSheet(QString("QAbstractItemView { background: %1; color: %2; border: 1px solid %3; selection-background-color: %4; selection-color: %5; } QAbstractItemView::item { background: %1; color: %2; padding: 4px 7px; } QAbstractItemView::item:selected { background: %4; color: %5; }")
-			.arg(surface, text, border, selection.name(), popupPalette.color(QPalette::HighlightedText).name()));
+			popupPalette.setColor(QPalette::HighlightedText,
+					      contrastRatio(selection, Qt::white) > contrastRatio(selection, Qt::black)
+						      ? QColor(Qt::white)
+						      : QColor(Qt::black));
+		view->setStyleSheet(
+			QString("QAbstractItemView { background: %1; color: %2; border: 1px solid %3; selection-background-color: %4; selection-color: %5; } QAbstractItemView::item { background: %1; color: %2; padding: 4px 7px; } QAbstractItemView::item:selected { background: %4; color: %5; }")
+				.arg(surface, text, border, selection.name(),
+				     popupPalette.color(QPalette::HighlightedText).name()));
 		view->setPalette(popupPalette);
 		view->viewport()->setPalette(popupPalette);
 	}
@@ -222,34 +290,41 @@ QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
 			button->setIcon(DockIcons::icon(DockIcons::Kind(button->property("rfdIcon").toInt()), palette));
 	for (auto *label : root->findChildren<QLabel *>("aboutLinks")) {
 		auto html = label->text();
-		html.replace(QRegularExpression("<a(?: style=\"[^\"]*\")?"),
-			QString("<a style=\"color:%1;text-decoration:none\"").arg(readableLink(QColor(bg), palette.color(QPalette::Link), QColor(text)).name()));
+		html.replace(
+			QRegularExpression("<a(?: style=\"[^\"]*\")?"),
+			QString("<a style=\"color:%1;text-decoration:none\"")
+				.arg(readableLink(QColor(bg), palette.color(QPalette::Link), QColor(text)).name()));
 		label->setText(html);
 	}
-	for (auto *widget : root->findChildren<QWidget *>()) widget->update();
+	for (auto *widget : root->findChildren<QWidget *>())
+		widget->update();
 	root->update();
 }
 
 inline int appearance(QWidget *widget)
 {
 	for (auto *parent = widget; parent; parent = parent->parentWidget())
-		if (parent->property("rfdAppearance").isValid()) return parent->property("rfdAppearance").toInt();
+		if (parent->property("rfdAppearance").isValid())
+			return parent->property("rfdAppearance").toInt();
 	return 0;
 }
 
 class ThemeWatcher final : public QObject {
 public:
 	explicit ThemeWatcher(QWidget *root) : QObject(root), root_(root) { qApp->installEventFilter(this); }
+
 protected:
 	bool eventFilter(QObject *object, QEvent *event) override
 	{
 		if (object == qApp && event->type() == QEvent::ApplicationPaletteChange && appearance(root_) == 0)
 			QTimer::singleShot(0, root_, [this] {
 				apply(root_, 0);
-				for (auto *dialog : root_->findChildren<QDialog *>()) apply(dialog, 0);
+				for (auto *dialog : root_->findChildren<QDialog *>())
+					apply(dialog, 0);
 			});
 		return false;
 	}
+
 private:
 	QWidget *root_;
 };
@@ -271,15 +346,19 @@ public:
 	bool hasHeightForWidth() const override { return true; }
 	int heightForWidth(int width) const override
 	{
-		return qMax(32, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000),
-			Qt::TextWordWrap, text()).height() + 8);
+		return qMax(32, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000), Qt::TextWordWrap,
+							   text())
+						.height() +
+					8);
 	}
+
 protected:
 	void resizeEvent(QResizeEvent *event) override
 	{
 		QPushButton::resizeEvent(event);
 		const int needed = heightForWidth(width());
-		if (minimumHeight() != needed) setMinimumHeight(needed);
+		if (minimumHeight() != needed)
+			setMinimumHeight(needed);
 	}
 	void changeEvent(QEvent *event) override
 	{
@@ -287,7 +366,8 @@ protected:
 		if (event->type() == QEvent::FontChange)
 			QTimer::singleShot(0, this, [this] {
 				const int needed = heightForWidth(width());
-				if (minimumHeight() != needed) setMinimumHeight(needed);
+				if (minimumHeight() != needed)
+					setMinimumHeight(needed);
 			});
 	}
 	void paintEvent(QPaintEvent *) override
@@ -295,25 +375,30 @@ protected:
 		QPainter p(this);
 		p.setRenderHint(QPainter::Antialiasing);
 		if (underMouse() && isEnabled()) {
-			p.setPen(Qt::NoPen); p.setBrush(palette().color(QPalette::Button));
+			p.setPen(Qt::NoPen);
+			p.setBrush(palette().color(QPalette::Button));
 			p.drawRoundedRect(rect().adjusted(0, 1, -1, -1), 4, 4);
 		}
 		const int cy = height() / 2;
-		icon().paint(&p, QRect(4, cy - 10, 20, 20), Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+		icon().paint(&p, QRect(4, cy - 10, 20, 20), Qt::AlignCenter,
+			     isEnabled() ? QIcon::Normal : QIcon::Disabled);
 		p.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
 		p.drawText(QRect(32, 4, width() - 84, height() - 8), Qt::AlignVCenter | Qt::TextWordWrap, text());
 		const QRectF track(width() - 44, cy - 10, 40, 20);
 		p.setPen(Qt::NoPen);
 		p.setBrush(isChecked() ? palette().color(QPalette::Highlight) : palette().color(QPalette::Light));
-		if (!isEnabled()) p.setOpacity(0.5);
+		if (!isEnabled())
+			p.setOpacity(0.5);
 		p.drawRoundedRect(track, 10, 10);
-		p.setBrush(isChecked() ? palette().color(QPalette::HighlightedText) : palette().color(QPalette::WindowText));
+		p.setBrush(isChecked() ? palette().color(QPalette::HighlightedText)
+				       : palette().color(QPalette::WindowText));
 		p.drawEllipse(QPointF(track.left() + (isChecked() ? 30 : 10), cy), 8, 8);
 		p.setOpacity(1);
 		if (hasFocus()) {
-			p.setPen(QPen(palette().color(QPalette::Highlight).lighter(130), 1)); p.setBrush(Qt::NoBrush);
+			p.setPen(QPen(palette().color(QPalette::Highlight).lighter(130), 1));
+			p.setBrush(Qt::NoBrush);
 			p.drawRoundedRect(rect().adjusted(1, 1, -2, -2), 4, 4);
 		}
 	}
 };
-}
+} // namespace PluginUi

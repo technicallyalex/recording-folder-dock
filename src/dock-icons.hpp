@@ -9,7 +9,24 @@
 #include <QAbstractButton>
 
 namespace DockIcons {
-enum Kind { Choose, Open, Bookmark, History, Folder, Plus, Trash, Check, Cross, Pending, Gamepad, Logo, Confirmed, LogoBadge };
+enum Kind {
+	Choose,
+	Open,
+	Bookmark,
+	History,
+	Folder,
+	Plus,
+	Trash,
+	Check,
+	Cross,
+	Pending,
+	Gamepad,
+	Logo,
+	Confirmed,
+	LogoBadge,
+	StopRecording,
+	ResumeRecording
+};
 class Engine final : public QIconEngine {
 public:
 	explicit Engine(Kind kind) : kind_(kind) {}
@@ -28,7 +45,7 @@ public:
 		if (kind_ == Check || kind_ == Confirmed || kind_ == Cross) {
 			const bool dark = palette.color(QPalette::Window).lightness() < 128;
 			color = (kind_ == Check || kind_ == Confirmed) ? QColor(dark ? "#4ed17c" : "#16733a")
-					       : QColor(dark ? "#ff8e8e" : "#a01924");
+								       : QColor(dark ? "#ff8e8e" : "#a01924");
 		}
 		p->setPen(QPen(color, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
 		p->setBrush(Qt::NoBrush);
@@ -45,23 +62,41 @@ public:
 			p->drawPath(shape);
 		};
 		switch (kind_) {
+		case ResumeRecording:
+			p->drawLine(QPointF(6, 4), QPointF(6, 20));
+			path({{10, 5}, {20, 12}, {10, 19}, {10, 5}});
+			break;
+		case StopRecording:
+			p->drawRoundedRect(QRectF(5, 5, 14, 14), 2, 2);
+			break;
 		case LogoBadge:
 			p->setPen(Qt::NoPen);
 			p->setBrush(QColor("#e2e4e9"));
 			p->drawRoundedRect(QRectF(1, 1, 22, 22), 3, 3);
-			p->translate(3, 3); p->scale(.75, .75);
+			p->translate(3, 3);
+			p->scale(.75, .75);
 			[[fallthrough]];
 		case Logo: {
 			p->setPen(Qt::NoPen);
 			p->setBrush(QColor("#343434"));
 			QPainterPath folder;
-			folder.moveTo(4, 4); folder.lineTo(9, 4); folder.lineTo(12, 7); folder.lineTo(20, 7);
-			folder.quadTo(22, 7, 22, 9); folder.lineTo(22, 20); folder.quadTo(22, 22, 20, 22);
-			folder.lineTo(4, 22); folder.quadTo(2, 22, 2, 20); folder.lineTo(2, 6); folder.quadTo(2, 4, 4, 4);
+			folder.moveTo(4, 4);
+			folder.lineTo(9, 4);
+			folder.lineTo(12, 7);
+			folder.lineTo(20, 7);
+			folder.quadTo(22, 7, 22, 9);
+			folder.lineTo(22, 20);
+			folder.quadTo(22, 22, 20, 22);
+			folder.lineTo(4, 22);
+			folder.quadTo(2, 22, 2, 20);
+			folder.lineTo(2, 6);
+			folder.quadTo(2, 4, 4, 4);
 			p->drawPath(folder);
 			p->setPen(Qt::NoPen);
-			p->setBrush(Qt::white); p->drawEllipse(QPointF(12, 14), 5, 5);
-			p->setBrush(QColor("#ff1834")); p->drawEllipse(QPointF(12, 14), 3, 3);
+			p->setBrush(Qt::white);
+			p->drawEllipse(QPointF(12, 14), 5, 5);
+			p->setBrush(QColor("#ff1834"));
+			p->drawEllipse(QPointF(12, 14), 3, 3);
 			break;
 		}
 		case Choose:
@@ -108,10 +143,15 @@ public:
 		case Confirmed: {
 			QPainterPath disk, tick;
 			disk.addEllipse(QPointF(12, 12), 10, 10);
-			tick.moveTo(7, 12); tick.lineTo(11, 16); tick.lineTo(17, 8);
+			tick.moveTo(7, 12);
+			tick.lineTo(11, 16);
+			tick.lineTo(17, 8);
 			QPainterPathStroker cutout;
-			cutout.setWidth(2.5); cutout.setCapStyle(Qt::RoundCap); cutout.setJoinStyle(Qt::RoundJoin);
-			p->setPen(Qt::NoPen); p->setBrush(color);
+			cutout.setWidth(2.5);
+			cutout.setCapStyle(Qt::RoundCap);
+			cutout.setJoinStyle(Qt::RoundJoin);
+			p->setPen(Qt::NoPen);
+			p->setBrush(color);
 			p->drawPath(disk.subtracted(cutout.createStroke(tick)));
 			break;
 		}
@@ -146,7 +186,10 @@ inline QIcon icon(Kind kind)
 {
 	return QIcon(new Engine(kind));
 }
-inline QIcon icon(Kind kind, const QPalette &palette) { return QIcon(new Engine(kind, palette)); }
+inline QIcon icon(Kind kind, const QPalette &palette)
+{
+	return QIcon(new Engine(kind, palette));
+}
 inline void set(QAbstractButton *button, Kind kind)
 {
 	button->setProperty("rfdIcon", int(kind));

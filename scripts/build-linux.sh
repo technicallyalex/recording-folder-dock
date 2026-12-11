@@ -12,7 +12,12 @@ cmake --build "$build_dir" --parallel 2
 ctest --test-dir "$build_dir" --output-on-failure
 plugin="$build_dir/recording-folder-dock.so"
 install -Dm755 "$plugin" "$package/recording-folder-dock/recording-folder-dock.so"
-cp -R data "$package/recording-folder-dock/data"
+helper="$build_dir/rfd-filesystem-helper"
+install -Dm755 "$helper" "$package/recording-folder-dock/rfd-filesystem-helper"
+mkdir -p "$package/recording-folder-dock/data"
+# Keep all runtime catalogs/assets, without shipping catalog tooling or its caches.
+tar --exclude='*.py' --exclude=README.md --exclude=__pycache__ -cf - -C data . |
+    tar -xf - -C "$package/recording-folder-dock/data"
 cp scripts/install-linux.sh LICENSE "$package/"
 cat > "$package/INSTALL.txt" <<'EOF'
 Recording Folder Dock for native Linux
@@ -33,12 +38,28 @@ EOF
 {
     echo "Recording Folder Dock $version / Linux $arch"
     cat /etc/os-release
+    echo 'Source revision:'
+    git rev-parse HEAD
+    echo 'Source/build modifications relative to that revision:'
+    git status --porcelain --untracked-files=normal -- buildspec.json CMakeLists.txt CMakePresets.json cmake src data scripts
+    echo 'Compiler and build tools:'
+    compiler=$(python3 -c 'import pathlib,sys; print(next(line.split("=",1)[1] for line in pathlib.Path(sys.argv[1]).read_text().splitlines() if line.startswith("CMAKE_CXX_COMPILER:FILEPATH=")))' "$build_dir/CMakeCache.txt")
+    "$compiler" --version
+    cmake --version
+    ninja --version
+    echo 'Installed package inventory (not a distribution snapshot lock):'
+    if command -v dpkg-query >/dev/null; then
+        dpkg-query -W -f='${binary:Package}=${Version}\n' | LC_ALL=C sort
+    elif command -v rpm >/dev/null; then
+        rpm -qa --qf '%{NAME}=%{VERSION}-%{RELEASE}.%{ARCH}\n' | LC_ALL=C sort
+    fi
     echo 'Build-time OBS and Qt versions:'
     pkg-config --modversion libobs Qt6Core
     echo 'Required shared libraries:'
     ldd "$plugin"
+    ldd "$helper"
 } > "$package/BUILD-INFO.txt"
-if ldd "$plugin" | grep -q 'not found'; then
+if { ldd "$plugin"; ldd "$helper"; } | grep -q 'not found'; then
     echo 'Unresolved plugin dependencies.' >&2
     exit 1
 fi
