@@ -142,9 +142,10 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	appearanceChoice->addItems({tr("Follow OBS"), tr("Dark"), tr("Light")});
 	appearanceChoice->setCurrentIndex(PluginUi::appearance(this));
 	appearanceLabel->setBuddy(appearanceChoice);
+	appearanceRow->setSpacing(8);
 	appearanceRow->addWidget(appearanceLabel);
-	appearanceRow->addStretch();
 	appearanceRow->addWidget(appearanceChoice);
+	appearanceRow->addStretch();
 	layout->addLayout(appearanceRow);
 	connect(appearanceChoice, &QComboBox::currentIndexChanged, this, [this](int mode) {
 		settings_.setValue("appearance", mode);
