@@ -199,7 +199,7 @@ int main(int argc, char **argv)
 					     {"AnotherGame.exe", false}},
 					    true};
 		});
-		dock.resize(360, 620);
+		dock.resize(360, 300);
 		dock.show();
 		QApplication::processEvents();
 		dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
