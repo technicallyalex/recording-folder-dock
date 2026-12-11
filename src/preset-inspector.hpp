@@ -41,8 +41,10 @@ public:
 	void restoreSplitter(const QByteArray &state);
 signals:
 	void selectionChanged();
+
 protected:
 	bool eventFilter(QObject *object, QEvent *event) override;
+
 private:
 	void refreshFields();
 	void refreshValidation();

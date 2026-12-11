@@ -15,7 +15,9 @@ if ($Portable -and !$PSBoundParameters.ContainsKey('ObsPath')) {
 $name = 'recording-folder-dock'
 $source = Join-Path $PSScriptRoot $name
 $sourceDll = Join-Path $source "$name.dll"
+$sourceHelper = Join-Path $source "rfd-filesystem-helper.exe"
 if (!(Test-Path -LiteralPath $sourceDll -PathType Leaf) -or
+    !(Test-Path -LiteralPath $sourceHelper -PathType Leaf) -or
     !(Test-Path -LiteralPath (Join-Path $source 'data\locale\en-US.ini') -PathType Leaf)) {
     throw 'Extract the release ZIP first, then run this script from its extracted folder.'
 }
@@ -72,9 +74,12 @@ for ($i = 0; $i -lt $legacy.Count; $i++) {
 }
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 Copy-Item -LiteralPath $sourceDll -Destination $destination -Force
+Copy-Item -LiteralPath $sourceHelper -Destination $destination -Force
 Copy-Item -LiteralPath (Join-Path $source 'data') -Destination $destination -Recurse -Force
 if ((Get-FileHash -LiteralPath (Join-Path $destination "$name.dll")).Hash -ne
     (Get-FileHash -LiteralPath $sourceDll).Hash) { throw 'Installed DLL verification failed; legacy files were retained.' }
+if ((Get-FileHash -LiteralPath (Join-Path $destination "rfd-filesystem-helper.exe")).Hash -ne
+    (Get-FileHash -LiteralPath $sourceHelper).Hash) { throw "Installed helper verification failed; legacy files were retained." }
 foreach ($path in $legacy) {
     # Absolute, explicitly named targets checked above; never remove their parent directories.
     if (Test-Path -LiteralPath $path) {

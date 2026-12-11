@@ -4,9 +4,10 @@
 #include "plugin-ui.hpp"
 #include "filename-prefix.hpp"
 #include "preset-inspector.hpp"
+#include "settings-store.hpp"
 #include <QAccessible>
 #include <QComboBox>
-#include <QFileIconProvider>
+#include <QPixmap>
 #include <QStyle>
 #include <QLineEdit>
 #include <QAbstractItemView>
@@ -56,8 +57,9 @@ void FolderDock::loadLocations()
 			games_.insert(name, settings_->value("game").toString());
 			filenameLabels_.insert(name, settings_->value("filenameLabel").toString());
 			const FolderVolume volume{QByteArray::fromBase64(settings_->value("device").toByteArray()),
-				settings_->value("volumeRoot").toString()};
-			if (volume.known()) volumes_.insert(normalizedFolder(path), volume);
+						  settings_->value("volumeRoot").toString()};
+			if (volume.known())
+				volumes_.insert(normalizedFolder(path), volume);
 		}
 		settings_->endArray();
 		if (settings_->status() != QSettings::NoError)
@@ -75,40 +77,31 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 	const auto &volumes = bindings ? *bindings : volumes_;
 	const auto &gameEntries = games ? *games : games_;
 	const auto &labelEntries = labels ? *labels : filenameLabels_;
-	QTemporaryDir staging;
-	bool saved = staging.isValid();
-	if (saved) {
-		const QString stagedFile = staging.filePath("settings.ini");
-		QSettings settings(stagedFile, QSettings::IniFormat);
-		settings.setValue("autoStop", automatic_->isChecked());
-		settings.setValue("autoResumeRecording", resumeRecording_->isChecked());
-		settings.setValue("autoGame", gameAuto_->isChecked());
-		settings.setValue("filenamePreset", prefixPreset_);
-		settings.setValue("filenameFallback", prefixFallback_);
-		settings.setValue("presetGeometry", presetGeometry_);
-		settings.setValue("presetSplitter", presetSplitter_);
-		settings.setValue("recentPaths", recentPaths_);
-		settings.beginWriteArray("presets", static_cast<int>(entries.size()));
-		for (int index = 0; index < entries.size(); ++index) {
-			settings.setArrayIndex(index);
-			settings.setValue("name", entries[index].first);
-			settings.setValue("path", entries[index].second);
-			settings.setValue("game", gameEntries.value(entries[index].first));
-			settings.setValue("filenameLabel", labelEntries.value(entries[index].first));
-			const auto volume = volumes.value(normalizedFolder(entries[index].second));
-			settings.setValue("device", volume.device.toBase64());
-			settings.setValue("volumeRoot", volume.root);
-		}
-		settings.endArray();
-		settings.sync();
-		QFile input(stagedFile);
-		QSaveFile output(settings_->fileName());
-		saved = settings.status() == QSettings::NoError && input.open(QIODevice::ReadOnly) && output.open(QIODevice::WriteOnly);
-		if (saved) {
-			const QByteArray bytes = input.readAll();
-			saved = output.write(bytes) == bytes.size() && output.commit();
-		}
-	}
+	const bool saved = saveSettingsAtomically(
+		settings_->fileName(),
+		[&](QSettings &settings) {
+			settings.setValue("autoStop", automatic_->isChecked());
+			settings.setValue("autoResumeRecording", resumeRecording_->isChecked());
+			settings.setValue("autoGame", gameAuto_->isChecked());
+			settings.setValue("filenamePreset", prefixPreset_);
+			settings.setValue("filenameFallback", prefixFallback_);
+			settings.setValue("presetGeometry", presetGeometry_);
+			settings.setValue("presetSplitter", presetSplitter_);
+			settings.setValue("recentPaths", recentPaths_);
+			settings.beginWriteArray("presets", static_cast<int>(entries.size()));
+			for (int index = 0; index < entries.size(); ++index) {
+				settings.setArrayIndex(index);
+				settings.setValue("name", entries[index].first);
+				settings.setValue("path", entries[index].second);
+				settings.setValue("game", gameEntries.value(entries[index].first));
+				settings.setValue("filenameLabel", labelEntries.value(entries[index].first));
+				const auto volume = volumes.value(normalizedFolder(entries[index].second));
+				settings.setValue("device", volume.device.toBase64());
+				settings.setValue("volumeRoot", volume.root);
+			}
+			settings.endArray();
+		},
+		{"presets"});
 	if (!saved) {
 		notice_ = tr("Could not save dock preferences. Changes may be lost when OBS closes.");
 		blog(LOG_WARNING, "[recording-folder-dock] Failed to save preferences atomically");
@@ -209,7 +202,8 @@ void FolderDock::editPresets()
 	management->addWidget(remove);
 	auto *browse = inspector->browseButton();
 	auto *linkGame = inspector->linkButton();
-	linkGame->setToolTip(tr("Link the game executable, not its launcher. You can also type the executable filename directly."));
+	linkGame->setToolTip(
+		tr("Link the game executable, not its launcher. You can also type the executable filename directly."));
 	auto *filenames = inspector->filenameButton();
 	connect(filenames, &QPushButton::clicked, this, &FolderDock::editFilenames);
 	management->addStretch();
@@ -264,8 +258,9 @@ void FolderDock::editPresets()
 			picker->accept();
 		});
 		const QPointer<QDialog> guard(picker);
-		const auto populate = [guard, list, help, link, cell](const GameSnapshot &snapshot) {
-			if (!guard)
+		const auto iconProgram = editorProbe_->program();
+		const auto populate = [guard, list, help, link, cell, iconProgram](const GameSnapshot &snapshot) {
+			if (!guard || (guard->parentWidget() && !guard->parentWidget()->isVisible()))
 				return;
 			QHash<QString, RunningGame> applications;
 			for (const auto &process : snapshot.processes) {
@@ -277,7 +272,9 @@ void FolderDock::editPresets()
 			}
 			auto keys = applications.keys();
 			keys.sort(Qt::CaseInsensitive);
-			QFileIconProvider provider;
+#ifdef Q_OS_WIN
+			QList<QPair<int, QString>> iconRequests;
+#endif
 			int selected = -1;
 			for (const auto &key : keys) {
 				const auto process = applications.value(key);
@@ -285,12 +282,13 @@ void FolderDock::editPresets()
 #ifndef Q_OS_WIN
 				icon = QIcon::fromTheme(QFileInfo(process.executable).baseName());
 #endif
-				if (icon.isNull() && !process.imagePath.isEmpty() &&
-				    !QDir::fromNativeSeparators(process.imagePath).startsWith("//"))
-					icon = provider.icon(QFileInfo(process.imagePath));
 				if (icon.isNull())
 					icon = DockIcons::icon(DockIcons::Gamepad);
 				list->addItem(icon, process.executable);
+#ifdef Q_OS_WIN
+				if (!process.imagePath.isEmpty())
+					iconRequests.append({list->count() - 1, process.imagePath});
+#endif
 				list->setItemData(list->count() - 1,
 						  "<qt>" + process.executable.toHtmlEscaped() + "</qt>",
 						  Qt::ToolTipRole);
@@ -310,6 +308,35 @@ void FolderDock::editPresets()
 			if (keys.isEmpty())
 				help->setText(tr(
 					"No selectable applications found. Start the game and reopen this picker, or enter its executable filename in the Linked game field."));
+#ifdef Q_OS_WIN
+			// Shell icon lookup may touch disconnected paths; only the bounded helper performs it.
+			auto *icons = new FilesystemProbe(guard.data(), iconProgram);
+			QObject::connect(guard.data(), &QDialog::finished, icons, [icons] { icons->cancel(); });
+			if (auto *parentDialog = qobject_cast<QDialog *>(guard->parentWidget()))
+				QObject::connect(parentDialog, &QDialog::finished, icons, [icons] { icons->cancel(); });
+			auto next = std::make_shared<std::function<void(int)>>();
+			const std::weak_ptr<std::function<void(int)>> weak = next;
+			*next = [guard, list, icons, iconRequests, weak](int index) {
+				if (!guard || index >= iconRequests.size())
+					return;
+				const auto entry = iconRequests[index];
+				auto continuation = weak.lock();
+				icons->request({entry.second, false, false, false, {}, true},
+					       [guard, list, entry, index, continuation](FolderHealth result) {
+						       if (!guard)
+							       return;
+						       QPixmap pixmap;
+						       if (result.accessible &&
+							   pixmap.loadFromData(result.iconPng, "PNG"))
+							       list->setItemIcon(entry.first, QIcon(pixmap));
+						       if (continuation)
+							       (*continuation)(index + 1);
+					       });
+			};
+			(*next)(0);
+#else
+			Q_UNUSED(iconProgram);
+#endif
 		};
 		if (gameProbe_)
 			populate(gameProbe_());
@@ -323,7 +350,8 @@ void FolderDock::editPresets()
 	});
 	connect(browse, &QPushButton::clicked, dialog, [dialog, inspector] {
 		const int row = inspector->currentRow();
-		if (row < 0) return;
+		if (row < 0)
+			return;
 		const QPersistentModelIndex cell(inspector->model()->index(row, 1));
 		auto *picker = new QFileDialog(dialog, tr("Choose preset folder"), cell.data().toString());
 		picker->setObjectName("presetFolderPicker");
@@ -332,7 +360,8 @@ void FolderDock::editPresets()
 		picker->setOption(QFileDialog::ShowDirsOnly);
 		connect(picker, &QDialog::accepted, dialog, [picker, inspector, cell] {
 			if (cell.isValid() && !picker->selectedFiles().isEmpty())
-				inspector->model()->setData(cell, QDir::toNativeSeparators(picker->selectedFiles().first()));
+				inspector->model()->setData(cell,
+							    QDir::toNativeSeparators(picker->selectedFiles().first()));
 		});
 		picker->open();
 	});
@@ -350,7 +379,8 @@ void FolderDock::editPresets()
 	});
 	connect(remove, &QPushButton::clicked, dialog, [inspector] {
 		const int row = inspector->currentRow();
-		if (row >= 0) inspector->removeRow(row);
+		if (row >= 0)
+			inspector->removeRow(row);
 	});
 	auto *error = inspector->errorLabel();
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, dialog);
@@ -367,12 +397,14 @@ void FolderDock::editPresets()
 		linkGame->setEnabled(selected && (gameDetectionSupported() || bool(gameProbe_)));
 	};
 	connect(inspector, &PresetInspector::selectionChanged, dialog, selectionChanged);
-	if (inspector->rowCount()) inspector->selectPreset(0, 0);
+	if (inspector->rowCount())
+		inspector->selectPreset(0, 0);
 	selectionChanged();
 	layout->addWidget(buttons);
 	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
 	const auto reportError = [inspector, error](int row, int column, const QString &message) {
-		if (row >= 0) inspector->selectPreset(row, column);
+		if (row >= 0)
+			inspector->selectPreset(row, column);
 		inspector->showValidation(row >= 0 ? column : -1, message);
 		QAccessibleEvent event(error, QAccessible::Alert);
 		QAccessible::updateAccessibility(&event);
@@ -384,7 +416,8 @@ void FolderDock::editPresets()
 		QHash<QString, QString> labelEntries;
 		QStringList gameKeys;
 		for (int row = 0; row < inspector->rowCount(); ++row) {
-			const QString name = inspector->item(row, 0) ? inspector->item(row, 0)->text().trimmed() : QString();
+			const QString name = inspector->item(row, 0) ? inspector->item(row, 0)->text().trimmed()
+								     : QString();
 			const QString path = inspector->item(row, 1) ? inspector->item(row, 1)->text() : QString();
 			if (name.isEmpty()) {
 				reportError(row, 0, tr("Preset %1 needs a name.").arg(row + 1));
@@ -395,11 +428,12 @@ void FolderDock::editPresets()
 					    tr("The name '%1' is already used. Choose a unique name.").arg(name));
 				return;
 			}
-			if (path.isEmpty() || !QFileInfo(path).isAbsolute()) {
+			if (path.isEmpty() || !QDir::isAbsolutePath(path)) {
 				reportError(row, 1, tr("%1 needs a full folder path.").arg(name));
 				return;
 			}
-			const QString game = inspector->item(row, 2) ? inspector->item(row, 2)->text().trimmed() : QString();
+			const QString game = inspector->item(row, 2) ? inspector->item(row, 2)->text().trimmed()
+								     : QString();
 			const auto gameKey = gameExecutableKey(game);
 			if (!game.isEmpty() && (game.contains('/') || game.contains('\\') || game.contains(':') ||
 						game == "." || game == ".." || gameKeys.contains(gameKey))) {
@@ -412,59 +446,121 @@ void FolderDock::editPresets()
 				gameKeys.append(gameKey);
 				gameEntries.insert(name, game);
 			}
-			const auto label = inspector->item(row, 3) ? inspector->item(row, 3)->text().trimmed() : QString();
+			const auto label = inspector->item(row, 3) ? inspector->item(row, 3)->text().trimmed()
+								   : QString();
 			if (!label.isEmpty() && filenameLabel(label) != label) {
-				reportError(row, 3, tr("Use up to 80 characters without filename separators, trailing dots, or % formatting tokens."));
+				reportError(
+					row, 3,
+					tr("Use up to 80 characters without filename separators, trailing dots, or % formatting tokens."));
 				return;
 			}
 			labelEntries.insert(name, label);
 			names.append(name);
 			entries.append({name, QDir::toNativeSeparators(QDir::cleanPath(path))});
 		}
-		// Validate every row before creating anything. Unchanged presets may be offline.
-		for (const auto &entry : entries) {
-			bool knownPath = false;
-			for (const auto &existing : locations_)
-				if (existing.second == entry.second)
-					knownPath = true;
-			if (!knownPath && !QFileInfo(entry.second).isDir() && !QDir().mkpath(entry.second)) {
-				reportError(
-					entries.indexOf(entry), 1,
-					tr("Could not create folder for preset '%1': %2\nCheck the path, drive availability, and permissions.")
-						.arg(entry.first, entry.second));
+		auto bindings = std::make_shared<QHash<QString, FolderVolume>>(volumes_);
+		const auto revision = profileRevision_;
+		const auto generation = ++selectionGeneration_;
+		const int selectedRow = inspector->currentRow();
+		const QPointer<QDialog> guard(dialog);
+		const auto originalDestination = destinationIdentity();
+		const auto valid = [this, guard, inspector, reportError, revision, generation, originalDestination] {
+			if (!guard || revision != profileRevision_ || generation != selectionGeneration_ ||
+			    shuttingDown_)
+				return false;
+			if (originalDestination != destinationIdentity()) {
+				editorProbe_->cancel();
+				++selectionGeneration_;
+				inspector->setEnabled(true);
+				for (auto *button : guard->findChildren<QPushButton *>())
+					button->setEnabled(true);
+				reportError(-1, 0, tr("OBS output settings changed. Please save the presets again."));
+				return false;
+			}
+			return true;
+		};
+		auto finish = [this, guard, inspector, reportError, entries, bindings, gameEntries, labelEntries, apply,
+			       selectedRow, revision, generation, valid] {
+			if (!valid())
+				return;
+			auto *dialog = guard.data();
+			inspector->setEnabled(true);
+			for (auto *button : dialog->findChildren<QPushButton *>())
+				button->setEnabled(true);
+			const bool saved = saveLocations(&entries, bindings.get(), &gameEntries, &labelEntries);
+
+			if (!saved) {
+				reportError(-1, 0, notice_);
 				return;
 			}
-		}
-		auto bindings = volumes_;
-		for (const auto &entry : entries) {
-			const auto key = normalizedFolder(entry.second);
-			if (!bindings.value(key).known() && QFileInfo(entry.second).isDir())
-				bindings.insert(key, folderVolume(entry.second));
-		}
-		const bool saved = saveLocations(&entries, &bindings, &gameEntries, &labelEntries);
-
-		if (!saved) {
-			reportError(-1, 0, notice_);
-			return;
-		}
-		locations_ = entries;
-		games_ = gameEntries;
-		filenameLabels_ = labelEntries;
-		gameApplied_.clear();
-		gameCandidate_.clear();
-		volumes_ = bindings;
-		invalidateFolderHealth();
-		const QString selected = apply && inspector->currentRow() >= 0 ? entries[inspector->currentRow()].second : QString();
-		const auto revision = profileRevision_;
-		dialog->accept();
-		if (!selected.isEmpty())
-			QTimer::singleShot(0, this, [this, selected, revision] {
-				if (revision == profileRevision_ && !shuttingDown_) chooseFolder(selected, true);
-			});
+			locations_ = entries;
+			games_ = gameEntries;
+			filenameLabels_ = labelEntries;
+			gameApplied_.clear();
+			gameCandidate_.clear();
+			volumes_ = *bindings;
+			invalidateFolderHealth();
+			const QString selected = apply && selectedRow >= 0 ? entries[selectedRow].second : QString();
+			dialog->accept();
+			if (!selected.isEmpty())
+				QTimer::singleShot(0, this, [this, selected, revision] {
+					if (revision == profileRevision_ && !shuttingDown_)
+						chooseFolder(selected, true);
+				});
+		};
+		inspector->setEnabled(false);
+		for (auto *button : dialog->findChildren<QPushButton *>())
+			button->setEnabled(false);
+		// Cancel stays available; destroying the dialog cancels its helper.
+		if (auto *box = dialog->findChild<QDialogButtonBox *>())
+			box->button(QDialogButtonBox::Cancel)->setEnabled(true);
+		auto next = std::make_shared<std::function<void(int)>>();
+		const std::weak_ptr<std::function<void(int)>> weak = next;
+		*next = [this, guard, inspector, reportError, entries, bindings, finish, revision, generation, weak,
+			 valid](int row) {
+			if (!valid())
+				return;
+			if (row >= entries.size()) {
+				finish();
+				return;
+			}
+			const auto entry = entries[row];
+			bool known = false;
+			for (const auto &existing : locations_)
+				if (existing.second == entry.second)
+					known = true;
+			auto continuation = weak.lock();
+			const auto done = [this, guard, inspector, reportError, entry, row, known, bindings,
+					   continuation, revision, generation, valid](FolderHealth h) {
+				if (!valid())
+					return;
+				if (!known && !h.accessible) {
+					inspector->setEnabled(true);
+					for (auto *button : guard->findChildren<QPushButton *>())
+						button->setEnabled(true);
+					reportError(row, 1, h.error);
+					return;
+				}
+				if (h.accessible && h.volume.known() &&
+				    !bindings->value(normalizedFolder(entry.second)).known())
+					bindings->insert(normalizedFolder(entry.second), h.volume);
+				if (continuation)
+					(*continuation)(row + 1);
+			};
+			FolderRequest request{entry.second, !known, false, !known,
+					      bindings->value(normalizedFolder(entry.second))};
+			if (synchronousChecks_)
+				done(prepareFolder(request));
+			else
+				editorProbe_->request(request, done);
+		};
+		(*next)(0);
 	};
 	connect(buttons, &QDialogButtonBox::accepted, dialog, [save] { save(false); });
 	connect(use, &QPushButton::clicked, dialog, [save] { save(true); });
 	connect(dialog, &QDialog::finished, this, [this, dialog, inspector] {
+		editorProbe_->cancel();
+		++selectionGeneration_;
 		presetGeometry_ = dialog->saveGeometry();
 		presetSplitter_ = inspector->splitterState();
 		saveLocations();
@@ -475,7 +571,8 @@ void FolderDock::editPresets()
 	});
 	PluginUi::apply(dialog, PluginUi::appearance(this));
 	inspector->restoreSplitter(presetSplitter_);
-	if (!presetGeometry_.isEmpty()) dialog->restoreGeometry(presetGeometry_);
+	if (!presetGeometry_.isEmpty())
+		dialog->restoreGeometry(presetGeometry_);
 	dialog->open();
 	inspector->listView()->setFocus(Qt::OtherFocusReason);
 	refresh();

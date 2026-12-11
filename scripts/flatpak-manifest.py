@@ -1,6 +1,7 @@
 """Use the installed OBS Flatpak's SDK, rather than a mismatched host Qt build."""
 import configparser
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -9,11 +10,12 @@ config = configparser.ConfigParser(interpolation=None)
 config.read(metadata)
 sdk = config["Application"]["sdk"]
 sdk_name, _, sdk_branch = sdk.split("/")
+obs_branch = os.environ.get("RFD_FLATPAK_OBS_REF", "stable").rsplit("/", 1)[-1]
 manifest = {
     "id": "com.obsproject.Studio.Plugin.RecordingFolderDock",
-    "branch": "stable",
+    "branch": obs_branch,
     "runtime": "com.obsproject.Studio",
-    "runtime-version": "stable",
+    "runtime-version": obs_branch,
     "sdk": f"{sdk_name}//{sdk_branch}",
     "build-extension": True,
     "separate-locales": False,
@@ -28,4 +30,8 @@ manifest = {
         "sources": [{"type": "dir", "path": str(source.resolve())}]
     }]
 }
+for variable, key in (("RFD_FLATPAK_OBS_COMMIT", "runtime-commit"),
+                      ("RFD_FLATPAK_SDK_COMMIT", "sdk-commit")):
+    if os.environ.get(variable):
+        manifest[key] = os.environ[variable]
 output.write_text(json.dumps(manifest, indent=2) + "\n")

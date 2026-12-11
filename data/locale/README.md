@@ -1,0 +1,11 @@
+# Localization
+
+OBS loads `en-US.ini` as the default locale and merges the user's OBS locale when a matching catalog is installed. Only English is currently shipped. The plugin's Qt translator bridges `FolderDock`, `AboutUpdates`, `PresetInspector` and `FolderHealth` strings to OBS's public locale API; other OBS and plugin contexts are untouched. Restart OBS after changing its language.
+
+Run `python data/locale/update-catalog.py` after editing source strings. Copy the English INI to the OBS locale name (for example `de-DE.ini`) and translate values, keeping keys, placeholders (`%1`, `%2`, `%L1`), markup and escaped newlines intact. Catalog keys encode the full UTF-8 context, source and disambiguation as `Qt.<context>.<source>.<comment>`; every byte except ASCII letters, digits, underscores and hyphens is percent escaped. Empty or missing translations and placeholder mismatches fall back to the original English Qt text.
+
+The current UI contains no numerus messages. The bridge deliberately declines Qt numerus calls (`n >= 0`), retaining Qt's original `%n` substitution and fallback; translated plural forms require a future Qt QM catalog with language-specific rules. Do not add one/other rules to these INI files or claim plural translation support. The current OBS Qt dependency bundle does not supply `lupdate` or `lrelease` executables.
+
+`tests/localization-tests.cpp` exercises an expanded pseudo-language fixture in memory. It is test data, not a shipped translation. It also verifies OBS INI escaping by reading the generated catalog through libobs's public text-lookup API without touching an installed OBS profile.
+
+The extractor recognizes literal `tr(...)` calls in the declared widget files, explicit `QCoreApplication::translate("Context", "literal")` calls for plugin contexts, and the fixed-context `message("literal")` wrapper in `filesystem-probe.cpp`. Keep translated source messages as complete adjacent C++ string literals. For any new wrapper, add an explicit context-aware extraction rule before using it; dynamic source strings cannot be cataloged automatically. Helper-process health errors must be translated again in the parent plugin because the standalone helper does not install the OBS catalog bridge.

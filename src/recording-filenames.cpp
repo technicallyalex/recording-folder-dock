@@ -14,7 +14,8 @@
 QString FolderDock::activeFilenameLabel() const
 {
 	auto *config = obs_frontend_get_profile_config();
-	if (!config) return {};
+	if (!config)
+		return {};
 	const bool advanced = QString::fromUtf8(config_get_string(config, "Output", "Mode")) == "Advanced";
 	const bool ffmpeg = advanced && QString::fromUtf8(config_get_string(config, "AdvOut", "RecType")) == "FFmpeg";
 	const char *section = advanced ? "AdvOut" : "SimpleOutput";
@@ -23,9 +24,11 @@ QString FolderDock::activeFilenameLabel() const
 	QString label;
 	bool found = false;
 	for (const auto &preset : locations_) {
-		if (normalizedFolder(preset.second) != path) continue;
+		if (normalizedFolder(preset.second) != path)
+			continue;
 		// Multiple presets sharing a destination do not imply a unique filename label.
-		if (found) return {};
+		if (found)
+			return {};
 		found = true;
 		label = filenameLabels_.value(preset.first);
 	}
@@ -35,18 +38,22 @@ QString FolderDock::activeFilenameLabel() const
 void FolderDock::prepareRecordingFilename()
 {
 	restoreRecordingFilename();
-	if (shuttingDown_ || profileChanging_ || (!prefixPreset_ && !prefixFallback_)) return;
+	if (shuttingDown_ || profileChanging_ || (!prefixPreset_ && !prefixFallback_))
+		return;
 	auto *config = obs_frontend_get_profile_config();
-	if (!config) return;
+	if (!config)
+		return;
 	if (QString::fromUtf8(config_get_string(config, "AdvOut", "RecType")) == "FFmpeg" &&
 	    QString::fromUtf8(config_get_string(config, "Output", "Mode")) == "Advanced" &&
-	    !config_get_bool(config, "AdvOut", "FFOutputToFile")) return;
+	    !config_get_bool(config, "AdvOut", "FFOutputToFile"))
+		return;
 	originalFilenameFormat_ = QString::fromUtf8(config_get_string(config, "Output", "FilenameFormatting"));
 	originalFilenameUser_ = config_has_user_value(config, "Output", "FilenameFormatting");
 	const auto executable = now() - fallbackObservedAt_ <= 6000 ? fallbackExecutable_ : QString();
 	suppliedFilenameFormat_ = recordingFilenameFormat(originalFilenameFormat_, activeFilenameLabel(), executable,
-						       prefixPreset_, prefixFallback_);
-	if (suppliedFilenameFormat_ == originalFilenameFormat_) return;
+							  prefixPreset_, prefixFallback_);
+	if (suppliedFilenameFormat_ == originalFilenameFormat_)
+		return;
 	filenameOverride_ = true;
 	config_set_string(config, "Output", "FilenameFormatting", suppliedFilenameFormat_.toUtf8().constData());
 	// OBS reads the format synchronously after RECORDING_STARTING. Restore before
@@ -56,12 +63,15 @@ void FolderDock::prepareRecordingFilename()
 
 void FolderDock::restoreRecordingFilename()
 {
-	if (!filenameOverride_) return;
+	if (!filenameOverride_)
+		return;
 	filenameOverride_ = false;
 	auto *config = obs_frontend_get_profile_config();
-	if (!config) return;
+	if (!config)
+		return;
 	// Do not overwrite a later change made by OBS or another plugin.
-	if (QString::fromUtf8(config_get_string(config, "Output", "FilenameFormatting")) != suppliedFilenameFormat_) return;
+	if (QString::fromUtf8(config_get_string(config, "Output", "FilenameFormatting")) != suppliedFilenameFormat_)
+		return;
 	if (originalFilenameUser_)
 		config_set_string(config, "Output", "FilenameFormatting", originalFilenameFormat_.toUtf8().constData());
 	else
@@ -71,7 +81,9 @@ void FolderDock::restoreRecordingFilename()
 void FolderDock::editFilenames()
 {
 	if (auto *existing = findChild<QDialog *>("filenameEditor")) {
-		existing->raise(); existing->activateWindow(); return;
+		existing->raise();
+		existing->activateWindow();
+		return;
 	}
 	auto *dialog = new QDialog(editor_ ? static_cast<QWidget *>(editor_.data()) : this);
 	dialog->setObjectName("filenameEditor");
@@ -105,9 +117,12 @@ void FolderDock::editFilenames()
 #ifdef Q_OS_WIN
 	help(tr("Without a preset label, uses the foreground application’s executable name without .exe. This does not identify games: bf6.exe becomes bf6. Start the game before recording."));
 #else
-	help(gameDetectionSupported() ? tr("Without a preset label, uses an unambiguous linked game’s executable name. Unlinked game detection is unavailable on Linux.") : tr("Executable detection is unavailable in Flatpak. Preset filename labels still work."));
+	help(gameDetectionSupported()
+		     ? tr("Without a preset label, uses an unambiguous linked game’s executable name. Unlinked game detection is unavailable on Linux.")
+		     : tr("Executable detection is unavailable in Flatpak. Preset filename labels still work."));
 #endif
-	auto *previewTitle = new QLabel(editor_ ? tr("Preview — selected preset") : tr("Preview — current destination"), dialog);
+	auto *previewTitle =
+		new QLabel(editor_ ? tr("Preview — selected preset") : tr("Preview — current destination"), dialog);
 	previewTitle->setObjectName("filenamePreviewScope");
 	layout->addWidget(previewTitle);
 	auto *preview = new QLineEdit(dialog);
@@ -122,13 +137,14 @@ void FolderDock::editFilenames()
 			auto *inspector = editor_->findChild<PresetInspector *>("presetInspector");
 			label.clear();
 			const bool selected = inspector && inspector->currentRow() >= 0;
-			previewTitle->setText(selected ? tr("Preview — selected preset") : tr("Preview — no preset selected"));
+			previewTitle->setText(selected ? tr("Preview — selected preset")
+						       : tr("Preview — no preset selected"));
 			if (selected && inspector->item(inspector->currentRow(), 3))
 				label = inspector->item(inspector->currentRow(), 3)->text();
 		}
 		const auto executable = now() - fallbackObservedAt_ <= 6000 ? fallbackExecutable_ : QString();
 		preview->setText(recordingFilenameFormat("2026-12-10 20-43-12.mkv", label, executable,
-							preset->isChecked(), fallback->isChecked()));
+							 preset->isChecked(), fallback->isChecked()));
 		preview->setCursorPosition(0);
 	};
 	connect(preset, &QPushButton::toggled, dialog, updatePreview);
@@ -152,13 +168,19 @@ void FolderDock::editFilenames()
 	connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
 	connect(buttons, &QDialogButtonBox::accepted, dialog, [this, dialog, preset, fallback, error] {
 		const bool oldPreset = prefixPreset_, oldFallback = prefixFallback_;
-		prefixPreset_ = preset->isChecked(); prefixFallback_ = fallback->isChecked();
+		prefixPreset_ = preset->isChecked();
+		prefixFallback_ = fallback->isChecked();
 		if (!saveLocations()) {
-			prefixPreset_ = oldPreset; prefixFallback_ = oldFallback;
-			error->setText(tr("Could not save filename settings. Try again.")); return;
+			prefixPreset_ = oldPreset;
+			prefixFallback_ = oldFallback;
+			error->setText(tr("Could not save filename settings. Try again."));
+			return;
 		}
-		if (prefixFallback_ || gameAuto_->isChecked()) { gameTimer_->start(); scanGames(); }
-		else gameTimer_->stop();
+		if (prefixFallback_ || gameAuto_->isChecked()) {
+			gameTimer_->start();
+			scanGames();
+		} else
+			gameTimer_->stop();
 		dialog->accept();
 	});
 	PluginUi::apply(dialog, PluginUi::appearance(this));

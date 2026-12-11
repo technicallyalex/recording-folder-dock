@@ -7,6 +7,7 @@ $extracted = Join-Path $fixture 'package'
 Expand-Archive -LiteralPath (Join-Path $root "dist\recording-folder-dock-$version-windows-x64.zip") -DestinationPath $extracted
 $installer = Join-Path $extracted 'install-windows.ps1'
 $sourceDll = Join-Path $extracted 'recording-folder-dock\recording-folder-dock.dll'
+$sourceHelper = Join-Path $extracted "recording-folder-dock\rfd-filesystem-helper.exe"
 $sourceLocale = Join-Path $extracted 'recording-folder-dock\data\locale\en-US.ini'
 $expected = (Get-FileHash -LiteralPath $sourceDll).Hash
 $originalProgramData = $env:ProgramData
@@ -56,6 +57,7 @@ try {
     $installedDll=Join-Path $destination 'recording-folder-dock.dll'
     Check ((Get-FileHash -LiteralPath $installedDll).Hash -eq $expected) 'DLL copy mismatch'
     Check ((Get-FileHash -LiteralPath (Join-Path $destination 'data\locale\en-US.ini')).Hash -eq (Get-FileHash -LiteralPath $sourceLocale).Hash) 'Data copy mismatch'
+    Check ((Get-FileHash -LiteralPath (Join-Path $destination 'rfd-filesystem-helper.exe')).Hash -eq (Get-FileHash -LiteralPath $sourceHelper).Hash) 'Helper copy mismatch'
     Check (!(Test-Path -LiteralPath $oldDll) -and !(Test-Path -LiteralPath $legacyDll) -and !(Test-Path -LiteralPath $legacyData)) 'Legacy files remain'
     Check (Test-Path -LiteralPath $otherDll) 'Installer touched another plugin'
     $backups=@(Get-ChildItem -LiteralPath (Join-Path $env:ProgramData 'obs-studio\plugin-backups\recording-folder-dock') -Directory)
@@ -74,6 +76,10 @@ try {
     New-Item -ItemType Junction -Path (Join-Path $linkedObs 'plugins') -Target $unrelated | Out-Null
     Expect-Rejection { Invoke-Installer $linkedObs $true } 'linked path'
     Check (@(Get-ChildItem -LiteralPath $unrelated).Count -eq 0) 'Linked path was modified'
+    # Missing helper must not alter an installed copy.
+    Move-Item -LiteralPath $sourceHelper -Destination ($sourceHelper+".missing")
+    Expect-Rejection { Invoke-Installer $obsRoot } "Extract the release ZIP"
+    Move-Item -LiteralPath ($sourceHelper+".missing") -Destination $sourceHelper
     # Malformed packages must not alter an installed copy.
     Move-Item -LiteralPath $sourceDll -Destination ($sourceDll+'.missing')
     Expect-Rejection { Invoke-Installer $obsRoot } 'Extract the release ZIP'

@@ -12,23 +12,24 @@
 #include <QHash>
 #include <QThreadPool>
 #include "folder-health.hpp"
+#include "filesystem-probe.hpp"
 #include "game-detection.hpp"
 
 class QMenu;
 class QDialog;
 
 class QFileDialog;
-class QFileSystemWatcher;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTimer;
 
 class FolderDock final : public QWidget {
+	Q_OBJECT
 public:
 	explicit FolderDock(QWidget *parent = nullptr, const QString &settingsFile = {},
 			    std::function<qint64()> clock = {}, bool synchronousChecks = false,
-			    std::function<GameSnapshot()> gameProbe = {});
+			    std::function<GameSnapshot()> gameProbe = {}, const QString &probeProgram = {});
 	~FolderDock() override;
 	bool applyFolder(const QString &folder, QString &error);
 	void refresh();
@@ -78,14 +79,18 @@ private:
 	void invalidateFolderHealth();
 	void acceptFolderHealth(const FolderHealth &health, unsigned long long revision);
 	qint64 now() const;
-	enum class Operation { Idle, Stopping, Choosing, Resuming };
+	enum class Operation { Idle, Checking, Stopping, Choosing, Resuming };
 	Operation operation_ = Operation::Idle;
 	std::function<qint64()> clock_;
 	QElapsedTimer lifetime_;
 	bool synchronousChecks_;
-	QThreadPool healthPool_;
+	FilesystemProbe *healthProbe_;
+	FilesystemProbe *selectionProbe_;
+	FilesystemProbe *editorProbe_;
+	FolderHealth validatedSelection_;
+	unsigned long long selectionGeneration_ = 0;
+	void preflight(const QString &folder, bool createMissing, std::function<void()> ready);
 	bool healthPending_ = false;
-	std::shared_ptr<std::atomic_bool> healthCancel_;
 	QString healthPath_;
 	qint64 nextHealthCheck_ = 0;
 	int healthFailures_ = 0;
@@ -97,8 +102,8 @@ private:
 	void continueRecordingResume();
 	void cancelRecordingHandoff();
 	QString unavailableReason(bool ignoreOutputs = false) const;
+	QString destinationIdentity() const;
 	QLineEdit *path_;
-	QFileSystemWatcher *folderWatcher_;
 	QString recoveryError_;
 	QLabel *folderAccess_;
 	QWidget *noticePanel_;

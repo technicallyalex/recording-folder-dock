@@ -19,12 +19,11 @@ struct FolderHealth {
 	bool recovered = false;
 	QString error;
 	FolderVolume volume;
-	QString parent;
-	bool localWatch = false;
+	QByteArray iconPng;
 	bool canceled = false;
 };
 
 QString normalizedFolder(const QString &path);
 FolderVolume folderVolume(const QString &path);
 FolderHealth checkFolder(const QString &path, bool recover, const FolderVolume &expected,
-	const std::shared_ptr<std::atomic_bool> &cancel = {});
+			 const std::shared_ptr<std::atomic_bool> &cancel = {});

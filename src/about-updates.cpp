@@ -41,10 +41,12 @@ QFrame *divider(QWidget *parent)
 	line->setFrameShadow(QFrame::Sunken);
 	return line;
 }
-}
+} // namespace
 
 AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::function<bool()> busy)
-	: QDialog(parent), settings_(settingsFile, QSettings::IniFormat), busy_(std::move(busy))
+	: QDialog(parent),
+	  settings_(settingsFile, QSettings::IniFormat),
+	  busy_(std::move(busy))
 {
 	setObjectName("aboutUpdates");
 	PluginUi::apply(this, PluginUi::appearance(parent));
@@ -129,7 +131,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	auto notesPalette = notes_->palette();
 	notesPalette.setColor(QPalette::Base, darkAppearance ? QColor("#23242a") : palette().color(QPalette::Window));
 	notes_->setPalette(notesPalette);
-	notes_->setPlainText(tr("• Switch presets when a linked game runs\n• Refined preset manager\n• More reliable replay restart"));
+	notes_->setPlainText(tr("Check for updates to view release notes."));
 	layout->addWidget(notes_, 1);
 	layout->addWidget(divider(this));
 	auto *appearanceRow = new QHBoxLayout;
@@ -149,11 +151,14 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 		settings_.sync();
 		QWidget *root = parentWidget() ? parentWidget() : this;
 		PluginUi::apply(root, mode);
-		for (auto *dialog : root->findChildren<QDialog *>()) PluginUi::apply(dialog, mode);
+		for (auto *dialog : root->findChildren<QDialog *>())
+			PluginUi::apply(dialog, mode);
 	});
 	auto *links = new QLabel("<a href=\"" + repository + "\">" + tr("Repository") +
-		"</a> &nbsp; · &nbsp; <a href=\"" + repository + "/issues\">" + tr("Report an issue") +
-		"</a> &nbsp; · &nbsp; <a href=\"" + repository + "/blob/main/LICENSE\">" + tr("License") + "</a>", this);
+					 "</a> &nbsp; · &nbsp; <a href=\"" + repository + "/issues\">" +
+					 tr("Report an issue") + "</a> &nbsp; · &nbsp; <a href=\"" + repository +
+					 "/blob/main/LICENSE\">" + tr("License") + "</a>",
+				 this);
 	links->setOpenExternalLinks(true);
 	links->setObjectName("aboutLinks");
 	links->setAlignment(Qt::AlignCenter);
@@ -161,14 +166,22 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	layout->addWidget(links);
 	connect(check_, &QPushButton::clicked, this, [this] { check(); });
 	connect(install_, &QPushButton::clicked, this, &AboutUpdates::install);
-	connect(automatic_, &QCheckBox::toggled, this, [this](bool value) { settings_.setValue("checkUpdates", value); });
-	connect(reopen_, &QCheckBox::toggled, this, [this](bool value) { settings_.setValue("reopenAfterUpdate", value); });
+	connect(automatic_, &QCheckBox::toggled, this,
+		[this](bool value) { settings_.setValue("checkUpdates", value); });
+	connect(reopen_, &QCheckBox::toggled, this,
+		[this](bool value) { settings_.setValue("reopenAfterUpdate", value); });
 	if (!settingsFile.isEmpty()) {
 		auto *timer = new QTimer(this);
 		timer->setInterval(24 * 60 * 60 * 1000);
-		connect(timer, &QTimer::timeout, this, [this] { if (automatic_->isChecked()) check(true); });
+		connect(timer, &QTimer::timeout, this, [this] {
+			if (automatic_->isChecked())
+				check(true);
+		});
 		timer->start();
-		QTimer::singleShot(15000, this, [this] { if (automatic_->isChecked()) check(true); });
+		QTimer::singleShot(15000, this, [this] {
+			if (automatic_->isChecked())
+				check(true);
+		});
 	}
 	PluginUi::apply(this, PluginUi::appearance(this));
 }
@@ -184,19 +197,24 @@ void AboutUpdates::check(bool automatic)
 	check_->setEnabled(false);
 	install_->setEnabled(false);
 	status_->setText(tr("Checking for updates…"));
-	QNetworkRequest request(QUrl("https://api.github.com/repos/technicallyalex/recording-folder-dock/releases/latest"));
+	QNetworkRequest request(
+		QUrl("https://api.github.com/repos/technicallyalex/recording-folder-dock/releases/latest"));
 	request.setRawHeader("Accept", "application/vnd.github+json");
 	request.setRawHeader("User-Agent", "RecordingFolderDock/" RFD_VERSION);
 	request.setTransferTimeout(15000);
 	auto *reply = network_.get(request);
-	connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 1024 * 1024) reply->abort(); });
+	connect(reply, &QNetworkReply::readyRead, this, [reply] {
+		if (reply->bytesAvailable() > 1024 * 1024)
+			reply->abort();
+	});
 	connect(reply, &QNetworkReply::finished, this, [this, reply] {
 		pending_ = false;
 		check_->setEnabled(true);
 		const auto data = reply->readAll();
 		if (reply->error() != QNetworkReply::NoError || data.size() > 1024 * 1024) {
 			status_->setText(tr("Could not check for updates"));
-			detail_->setText(tr("Check your connection and try again. Your installed version is unchanged."));
+			detail_->setText(
+				tr("Check your connection and try again. Your installed version is unchanged."));
 		} else {
 			const auto json = QJsonDocument::fromJson(data);
 			if (!json.isObject() || json.object().value("tag_name").toString().isEmpty()) {
@@ -210,12 +228,16 @@ void AboutUpdates::check(bool automatic)
 	});
 }
 
-void AboutUpdates::preview(const QJsonObject &release) { render(release); }
+void AboutUpdates::preview(const QJsonObject &release)
+{
+	render(release);
+}
 
 void AboutUpdates::render(const QJsonObject &json)
 {
 	release_ = parseUpdateRelease(json, RFD_VERSION, suffix());
-	if (updateAvailable) updateAvailable(release_.newer);
+	if (updateAvailable)
+		updateAvailable(release_.newer);
 	if (release_.version.isEmpty()) {
 		status_->setText(tr("No compatible stable release found"));
 		return;
@@ -227,17 +249,21 @@ void AboutUpdates::render(const QJsonObject &json)
 	install_->setEnabled(release_.newer && !release_.url.isEmpty());
 	if (release_.newer) {
 		status_->setText(tr("Version %1 is available").arg(release_.version));
-		detail_->setText(release_.url.isEmpty() ? tr("No verified package is available for this installation. See the repository for installation options.") :
-			tr("Downloads first, then closes OBS. Active recording, streaming or replay must stop before restarting. Your settings are kept; the previous version is backed up."));
+		detail_->setText(
+			release_.url.isEmpty()
+				? tr("No verified package is available for this installation. See the repository for installation options.")
+				: tr("Downloads first, then closes OBS. Active recording, streaming or replay must stop before restarting. Your settings are kept; the previous version is backed up."));
 	} else {
 		status_->setText(tr("You’re up to date"));
 		detail_->setText(QVersionNumber::fromString(RFD_VERSION) > QVersionNumber::fromString(release_.version)
-			? tr("This development build is newer than the latest published release (%1).").arg(release_.version)
-			: tr("Installed: %1").arg(RFD_VERSION));
+					 ? tr("This development build is newer than the latest published release (%1).")
+						   .arg(release_.version)
+					 : tr("Installed: %1").arg(RFD_VERSION));
 	}
 	if (QFile::exists("/.flatpak-info")) {
 		install_->setText(tr("Update with Flatpak"));
-		detail_->setText(tr("Use your software manager or Flatpak to update this plugin. OBS must be restarted afterward."));
+		detail_->setText(tr(
+			"Use your software manager or Flatpak to update this plugin. OBS must be restarted afterward."));
 		reopen_->hide();
 	}
 }
@@ -251,7 +277,8 @@ void AboutUpdates::install()
 		return;
 	}
 	if (busy_()) {
-		detail_->setText(tr("Stop recording, streaming and replay, then try updating again. OBS will stay open."));
+		detail_->setText(
+			tr("Stop recording, streaming and replay, then try updating again. OBS will stay open."));
 		return;
 	}
 	pending_ = true;
@@ -259,7 +286,7 @@ void AboutUpdates::install()
 	check_->setEnabled(false);
 	status_->setText(tr("Downloading update…"));
 	const QString stage = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
-		"/recording-folder-dock-updates/" + QUuid::createUuid().toString(QUuid::WithoutBraces);
+			      "/recording-folder-dock-updates/" + QUuid::createUuid().toString(QUuid::WithoutBraces);
 	if (!QDir().mkpath(stage)) {
 		pending_ = false;
 		check_->setEnabled(true);
@@ -283,7 +310,10 @@ void AboutUpdates::install()
 	connect(reply, &QNetworkReply::readyRead, this, [reply, file, hash, bytes] {
 		const auto data = reply->readAll();
 		*bytes += data.size();
-		if (*bytes > 100 * 1024 * 1024 || file->write(data) != data.size()) { reply->abort(); return; }
+		if (*bytes > 100 * 1024 * 1024 || file->write(data) != data.size()) {
+			reply->abort();
+			return;
+		}
 		hash->addData(data);
 	});
 	const auto digest = release_.sha256;
@@ -291,7 +321,8 @@ void AboutUpdates::install()
 		pending_ = false;
 		check_->setEnabled(true);
 		install_->setEnabled(true);
-		const bool verified = reply->error() == QNetworkReply::NoError && hash->result().toHex() == digest.toLatin1();
+		const bool verified = reply->error() == QNetworkReply::NoError &&
+				      hash->result().toHex() == digest.toLatin1();
 		reply->deleteLater();
 		if (!verified || !file->commit()) {
 			file->cancelWriting();
@@ -303,13 +334,16 @@ void AboutUpdates::install()
 		file->deleteLater();
 		if (busy_()) {
 			status_->setText(tr("OBS is busy; update postponed"));
-			detail_->setText(tr("Stop recording, streaming and replay, then click Update again. OBS was not closed."));
+			detail_->setText(tr(
+				"Stop recording, streaming and replay, then click Update again. OBS was not closed."));
 			return;
 		}
 #ifdef Q_OS_WIN
 		const QString helper = "update-windows.ps1";
-		QString program = qEnvironmentVariable("SystemRoot") + "/System32/WindowsPowerShell/v1.0/powershell.exe";
-		QStringList args{"-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", stage + "/" + helper};
+		QString program =
+			qEnvironmentVariable("SystemRoot") + "/System32/WindowsPowerShell/v1.0/powershell.exe";
+		QStringList args{"-NoProfile", "-WindowStyle",      "Hidden", "-ExecutionPolicy", "Bypass",
+				 "-File",      stage + "/" + helper};
 #else
 		const QString helper = "update-linux.py";
 		QString program = QStandardPaths::findExecutable("python3");
@@ -329,7 +363,9 @@ void AboutUpdates::install()
 		status_->setText(tr("Restarting OBS to install the update…"));
 		// Close the main window normally so OBS saves its state and may cancel shutdown.
 		auto *main = parentWidget();
-		while (main && main->parentWidget()) main = main->parentWidget();
-		if (main) main->close();
+		while (main && main->parentWidget())
+			main = main->parentWidget();
+		if (main)
+			main->close();
 	});
 }
