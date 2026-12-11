@@ -2,7 +2,7 @@
 
 # Recording Folder Dock
 
-Manage where OBS records, switch presets by game, and add names to recording files—all from a dock. Move to a new folder without clearing your replay buffer, and optionally finish the current recording and start a new one there.
+Manage where OBS records, switch presets by game, and automatically add the game’s name to recording filenames—all from a dock.
 
 **OBS 33+ · Windows x64 · Linux x86-64 · OBS Flatpak**
 
