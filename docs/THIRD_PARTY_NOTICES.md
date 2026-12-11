@@ -30,4 +30,14 @@ The v1.4.0 Windows ZIP and native Linux archive were inspected without executing
 
 For a release, retain the exact source revision, build scripts, dependency versions/notices and any required source for redistributed dependencies. [v1.4.0 source](https://github.com/technicallyalex/recording-folder-dock/tree/v1.4.0) and the repository build instructions are available, but this audit did not reproduce the binaries or certify a complete corresponding-source delivery. Full template attribution, dependency redistribution terms and Flatpak payload coverage remain to be verified before claiming complete compliance.
 
+## AI-assisted development disclosure
+
+ChatGPT was used in development. The maintainer recorded this in [the original disclosure](https://github.com/technicallyalex/recording-folder-dock/commit/7da2a78a85f11a3479d6d6ccaa18795d8f10d582). That record does not identify models, affected files, specific tasks, or the proportion of AI-generated material, so those details remain unverified.
+
+OpenAI Codex was used for the 2026-10-31 repository audit and to draft these disclosure and licensing documentation changes. This describes this audit only and does not establish earlier Codex use.
+
+Codex also assisted the v1.5.0 interface update and v1.6.0 game-linked presets, update workflow and UI refinements. This does not quantify earlier AI-assisted work.
+
+Codex also assisted the recording filenames, preset editor, recording/replay workflow and reliability work released in v1.11.1.
+
 [Back to the README](../README.md) · [Development](DEVELOPMENT.md)
