@@ -36,6 +36,8 @@ void FolderDock::loadLocations()
 		presetSplitter_ = settings_->value("presetSplitter").toByteArray();
 		QSignalBlocker block(automatic_);
 		automatic_->setChecked(settings_->value("autoStop", false).toBool());
+		QSignalBlocker resumeBlock(resumeRecording_);
+		resumeRecording_->setChecked(settings_->value("autoResumeRecording", false).toBool());
 		QSignalBlocker gameBlock(gameAuto_);
 		gameAuto_->setChecked(settings_->value("autoGame", false).toBool());
 		prefixPreset_ = settings_->value("filenamePreset", false).toBool();
@@ -79,6 +81,7 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 		const QString stagedFile = staging.filePath("settings.ini");
 		QSettings settings(stagedFile, QSettings::IniFormat);
 		settings.setValue("autoStop", automatic_->isChecked());
+		settings.setValue("autoResumeRecording", resumeRecording_->isChecked());
 		settings.setValue("autoGame", gameAuto_->isChecked());
 		settings.setValue("filenamePreset", prefixPreset_);
 		settings.setValue("filenameFallback", prefixFallback_);

@@ -46,6 +46,8 @@ obs_frontend_event_cb callback = nullptr;
 void *callbackData = nullptr;
 int checks = 0;
 int stopRecordingCalls = 0;
+int startRecordingCalls = 0;
+QStringList recordingStartPaths;
 int stopReplayCalls = 0;
 int startReplayCalls = 0;
 void check(bool condition, const char *message)
@@ -83,6 +85,11 @@ void obs_output_release(obs_output_t *) {}
 obs_data_t *obs_output_get_settings(const obs_output_t *) { obs_data_addref(replaySettings); return replaySettings; }
 void obs_output_update(obs_output_t *, obs_data_t *patch) { obs_data_apply(replaySettings, patch); }
 void obs_frontend_recording_stop(void) { ++stopRecordingCalls; }
+void obs_frontend_recording_start(void) {
+ ++startRecordingCalls;
+ const bool advanced = get("Output", "Mode") == "Advanced";
+ recordingStartPaths.append(get(advanced ? "AdvOut" : "SimpleOutput", advanced ? "RecFilePath" : "FilePath"));
+}
 void obs_frontend_replay_buffer_stop(void) { ++stopReplayCalls; }
 void obs_frontend_replay_buffer_start(void) { ++startReplayCalls; }
 void obs_frontend_add_event_callback(obs_frontend_event_cb cb, void *data)
@@ -256,6 +263,8 @@ int main(int argc, char **argv)
 		auto *automatic = dock.findChild<QPushButton *>("automaticFolderChange");
 		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
 		check(automatic && !automatic->isChecked(), "automatic mode defaults off");
+		auto *resume = dock.findChild<QPushButton *>("autoResumeRecording");
+		check(resume && !resume->isChecked() && !resume->isEnabled(), "resume is off and depends on auto-stop by default");
 		recording = replay = true;
 		dock.refresh();
 		check(!choose->isEnabled(), "manual mode remains locked while active");
@@ -849,10 +858,11 @@ int main(int argc, char **argv)
 		scan();
 		scan();
 		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(temp.path()) &&
-			      stopRecordingCalls == stopBefore,
-		      "new game waits during recording even with auto-stop enabled");
+			      stopRecordingCalls == stopBefore + 1,
+		      "new game requests recording stop when auto-stop is enabled");
 		recording = false;
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		app.processEvents();
 		scan();
 		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(gameB),
 		      "pending game is selected after recording stops");
@@ -1274,6 +1284,139 @@ int main(int argc, char **argv)
 		const QRect visibleButton(button->mapTo(scroll->viewport(), QPoint()), button->size());
 		check(scroll->viewport()->rect().contains(visibleButton), "keyboard focus scrolls the complete filename button into view");
 	}
+	{
+		const QString a = temp.filePath("handoff-A"), b = temp.filePath("handoff-B");
+		check(QDir().mkpath(a) && QDir().mkpath(b), "create handoff destinations");
+		const QString prefs = temp.filePath("handoff.ini");
+		{
+			QSettings settings(prefs, QSettings::IniFormat);
+			settings.setValue("autoStop", true);
+			settings.setValue("autoResumeRecording", true);
+			settings.beginWriteArray("presets", 2);
+			for (int i = 0; i < 2; ++i) {
+				settings.setArrayIndex(i); settings.setValue("name", i ? "B" : "A");
+				settings.setValue("path", i ? b : a);
+				settings.setValue("game", i ? "HandoffB.exe" : "HandoffA.exe");
+			}
+			settings.endArray();
+		}
+		config_set_string(profile, "Output", "Mode", "Simple");
+		config_set_string(profile, "SimpleOutput", "FilePath", a.toUtf8().constData());
+		recording = replay = false;
+		qint64 tick = 0;
+		GameSnapshot snapshot{{{"HandoffB.exe", true}}, true};
+		FolderDock dock(nullptr, prefs, [&] { return tick; }, true, [&] { return snapshot; });
+		auto *stop = dock.findChild<QPushButton *>("automaticFolderChange");
+		auto *resume = dock.findChild<QPushButton *>("autoResumeRecording");
+		check(stop->isChecked() && resume->isChecked() && resume->isEnabled(), "saved handoff settings load without recording startup");
+		auto select = [&](int index) {
+			auto *menu = dock.findChild<QPushButton *>("presets")->menu();
+			QMetaObject::invokeMethod(menu, "aboutToShow"); menu->actions()[index]->trigger();
+		};
+		auto stopped = [&] { recording = false; event(OBS_FRONTEND_EVENT_RECORDING_STOPPED); for (int pass = 0; pass < 3; ++pass) app.processEvents(); };
+		auto started = [&] { recording = true; event(OBS_FRONTEND_EVENT_RECORDING_STARTING); event(OBS_FRONTEND_EVENT_RECORDING_STARTED); app.processEvents(); };
+		auto poll = [&] { QMetaObject::invokeMethod(dock.findChild<QTimer *>("operationPoll"), "timeout"); app.processEvents(); };
+		int starts = startRecordingCalls, stops = stopRecordingCalls;
+		const int replayStarts = startReplayCalls, replayStops = stopReplayCalls;
+		started(); replay = true; event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
+		select(1);
+		check(stopRecordingCalls == stops + 1 && startRecordingCalls == starts && get("SimpleOutput", "FilePath") == a,
+		      "handoff stops once and retains old directory until STOPPED");
+		poll(); check(stopRecordingCalls == stops + 1, "polling never duplicate-stops a finalizing file");
+		stopped();
+		check(get("SimpleOutput", "FilePath") == QDir::toNativeSeparators(b) && startRecordingCalls == starts + 1 &&
+		      normalizedFolder(recordingStartPaths.last()) == normalizedFolder(b), "new recording starts only in the committed new destination");
+		check(!dock.findChild<QPushButton *>("presets")->isEnabled(), "handoff locked until start is confirmed");
+		started(); poll(); check(startRecordingCalls == starts + 1, "confirmed recording start is not retried");
+		check(startReplayCalls == replayStarts && stopReplayCalls == replayStops && replay, "recording handoff leaves replay running");
+		stops = stopRecordingCalls; select(1);
+		check(stopRecordingCalls == stops, "selecting the current destination does not split recording");
+		stopped(); starts = startRecordingCalls;
+		select(0); app.processEvents();
+		check(startRecordingCalls == starts, "switching while idle never starts recording");
+		resume->setChecked(false); started(); select(1); stopped();
+		check(startRecordingCalls == starts, "stop-only mode never resumes");
+		resume->setChecked(true); stop->setChecked(false);
+		check(!resume->isEnabled(), "resume requires auto-stop");
+		started(); stops = stopRecordingCalls; select(0);
+		check(stopRecordingCalls == stops, "auto-stop off does not stop a recording");
+		stopped(); stop->setChecked(true);
+		// Cancellation preserves the earlier stop-only picker behavior.
+		started(); dock.findChild<QPushButton *>("chooseFolder")->click(); stopped();
+		auto *picker = dock.findChild<QFileDialog *>(); check(picker, "handoff picker opens after stop");
+		picker->reject(); QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); app.processEvents(); poll();
+		check(startRecordingCalls == starts, "cancel never resumes recording");
+		// Profile changes revoke pending startup before the queued callback can run.
+		started(); select(0); recording = false; event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING); event(OBS_FRONTEND_EVENT_PROFILE_CHANGED); app.processEvents(); poll();
+		check(startRecordingCalls == starts, "profile change cancels recording handoff");
+		// Explicitly test one ignored start request, bounded wait and no retries.
+		config_set_string(profile, "SimpleOutput", "FilePath", a.toUtf8().constData());
+		started(); select(1); stopped();
+		check(startRecordingCalls == starts + 1, "resume issues exactly one start request");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		tick += 11000; poll();
+		check(startRecordingCalls == starts + 1 && dock.toolTip().contains("did not resume"), "resume timeout reports failure without retrying");
+		starts = startRecordingCalls;
+		stop->setChecked(false);
+		check(dock.findChild<QPushButton *>("chooseFolder")->isEnabled(), "failed STARTING does not leave inactive recording locked");
+		stop->setChecked(true);
+		// A manual start while the old file is stopping cancels path mutation.
+		config_set_string(profile, "SimpleOutput", "FilePath", a.toUtf8().constData());
+		started(); select(1); event(OBS_FRONTEND_EVENT_RECORDING_STARTING); event(OBS_FRONTEND_EVENT_RECORDING_STARTED); poll();
+		check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(a) && startRecordingCalls == starts,
+		      "manual recording startup cancels the in-flight folder handoff");
+		stopped();
+		// Manual picker startup waits for the native dialog's deferred destruction.
+		started(); dock.findChild<QPushButton *>("chooseFolder")->click(); stopped();
+		picker = dock.findChild<QFileDialog *>(); check(picker, "resume picker opened after recording stop");
+		QPointer<QFileDialog> closingPicker = picker;
+		picker->findChild<QLineEdit *>("fileNameEdit")->setText(b);
+		QMetaObject::invokeMethod(picker, "done", Qt::DirectConnection, Q_ARG(int, QDialog::Accepted));
+		app.processEvents();
+		check(!closingPicker || startRecordingCalls == starts, "recording does not start while native picker still exists");
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		for (int pass = 0; pass < 3; ++pass) app.processEvents();
+		check(startRecordingCalls == starts + 1, "manual folder selection resumes after picker closes");
+		started(); stopped(); starts = startRecordingCalls;
+		config_set_string(profile, "SimpleOutput", "FilePath", a.toUtf8().constData());
+		started(); event(OBS_FRONTEND_EVENT_RECORDING_STOPPING); select(1); stopped();
+		check(startRecordingCalls == starts, "a recording already stopped by the user is not resumed");
+		config_set_string(profile, "SimpleOutput", "FilePath", a.toUtf8().constData());
+		// Game-driven handoff uses the same policy, including auto-resume.
+		started(); dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
+		tick += 2000; QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
+		stopped();
+		check(startRecordingCalls == starts + 1 && normalizedFolder(recordingStartPaths.last()) == normalizedFolder(b), "game switch resumes a stopped recording in its preset");
+		started(); stopped();
+		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(false);
+		check(QSettings(prefs, QSettings::IniFormat).value("autoResumeRecording").toBool(), "auto-resume preference persists");
+		replay = false; event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
+	}
+	{
+		config_t *savedProfile = profile;
+		const QString parent = temp.filePath("handoff-unsavable");
+		check(QDir().mkpath(parent), "create handoff failure profile parent");
+		const QString ini = QDir(parent).filePath("profile.ini");
+		profile = config_create(ini.toUtf8().constData());
+		check(profile && QFile::remove(ini) && QDir().rmdir(parent), "make handoff profile save fail");
+		config_set_string(profile, "SimpleOutput", "FilePath", temp.path().toUtf8().constData());
+		recording = replay = false;
+		{
+			FolderDock dock(nullptr, temp.filePath("handoff.ini"), {}, true);
+			auto *menu = dock.findChild<QPushButton *>("presets")->menu();
+			QMetaObject::invokeMethod(menu, "aboutToShow");
+			recording = true; event(OBS_FRONTEND_EVENT_RECORDING_STARTED);
+			const int starts = startRecordingCalls;
+			menu->actions().first()->trigger();
+			recording = false; event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+			for (int pass = 0; pass < 4; ++pass) app.processEvents();
+			check(startRecordingCalls == starts && dock.toolTip().contains("Could not save"), "profile-save failure never resumes into an uncommitted directory");
+			check(get("SimpleOutput", "FilePath") == temp.path(), "failed handoff restores original directory");
+		}
+		config_close(profile); profile = savedProfile;
+	}
+	check(startReplayCalls == 0 && stopReplayCalls == 0, "all recording operations preserve replay start/stop control");
 	config_close(profile);
 	obs_data_release(replaySettings);
 	std::printf("PASS: %d checks\n", checks);

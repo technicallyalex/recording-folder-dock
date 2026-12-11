@@ -42,6 +42,7 @@ bool obs_frontend_recording_active(void) { return false; }
 bool obs_frontend_replay_buffer_active(void) { return false; }
 obs_output_t *obs_frontend_get_replay_buffer_output(void) { return nullptr; }
 void obs_frontend_recording_stop(void) {}
+void obs_frontend_recording_start(void) {}
 void obs_frontend_replay_buffer_stop(void) {}
 void obs_frontend_replay_buffer_start(void) {}
 void obs_frontend_add_event_callback(obs_frontend_event_cb, void *) {}

@@ -189,12 +189,12 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	gameAuto_->setCheckable(true);
 	DockIcons::set(gameAuto_, DockIcons::Gamepad);
 	gameAuto_->setAccessibleName(tr("Auto-switch preset by game"));
-	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name, and waits until recording stops. The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved."));
+	gameAuto_->setAccessibleDescription(tr("Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name. With Auto-stop off, it waits until recording stops. With Auto-stop on, it stops recording before switching; Auto-resume can start a new file afterward. The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
 			? QStringLiteral("<qt>%1<br><br>%2</qt>")
-				  .arg(tr("Link a game to a preset in Presets (+). When that game runs, its folder becomes the recording destination. Folder changes wait until recording stops.").toHtmlEscaped(),
+				  .arg(tr("Link a game to a preset in Presets (+). When that game runs, its folder becomes the recording destination. Auto-stop recording controls whether to stop an active recording or wait. Auto-resume recording starts a new file after switching if a recording was stopped.").toHtmlEscaped(),
 				       tr("The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved.").toHtmlEscaped())
 			: QStringLiteral("<qt>%1</qt>").arg(tr("Game detection is unavailable in this sandbox. Use native Windows or Linux OBS; manual presets still work.").toHtmlEscaped()));
 	layout->addWidget(gameAuto_);
@@ -228,11 +228,20 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	DockIcons::set(automatic_, DockIcons::StopRecording);
 	automatic_->setObjectName("automaticFolderChange");
 	automatic_->setCheckable(true);
-	automatic_->setAccessibleDescription(tr("Stop the current recording before a manual folder change. Recording does not restart. Game-driven switches wait until recording stops. The replay buffer is never started or stopped by this plugin."));
+	automatic_->setAccessibleDescription(tr("Stop the current recording before changing folders or game presets. Enable Auto-resume recording to start a new file in the new folder afterward. Replay keeps its on/off state."));
 	automatic_->setToolTip(QStringLiteral("<qt>%1<br><br>%2</qt>")
-		.arg(tr("Stop the current recording before a manual folder change. Recording does not restart, even if you cancel the folder picker.").toHtmlEscaped(),
-		     tr("Game-driven switches wait until recording stops. Replay keeps its current on/off state.").toHtmlEscaped()));
+		.arg(tr("Stop the current recording before changing folders or game presets. Canceling the folder picker leaves recording stopped.").toHtmlEscaped(),
+		     tr("With this off, game-driven switches wait until recording stops. Replay keeps its current on/off state.").toHtmlEscaped()));
 	layout->addWidget(automatic_);
+	resumeRecording_ = new PluginUi::SwitchButton(tr("Auto-resume recording"), this);
+	resumeRecording_->setObjectName("autoResumeRecording");
+	DockIcons::set(resumeRecording_, DockIcons::ResumeRecording);
+	resumeRecording_->setAccessibleDescription(tr("Requires Auto-stop recording. Start a new recording in the new folder only if this switch stopped an active recording. There is a brief gap between files. Canceling the picker leaves recording stopped. Replay is unchanged."));
+	resumeRecording_->setToolTip(QStringLiteral("<qt>%1<br><br>%2</qt>")
+		.arg(tr("Requires Auto-stop recording. Start a new file in the new folder after stopping the current recording. Switching while idle never starts recording.").toHtmlEscaped(),
+		     tr("There is a brief gap between files. Canceling or a failed folder change leaves recording stopped. Replay is unchanged.").toHtmlEscaped()));
+	layout->addWidget(resumeRecording_);
+	connect(resumeRecording_, &QPushButton::toggled, this, [this] { saveLocations(); refresh(); });
 	noticePanel_ = new QWidget(this);
 	noticePanel_->setObjectName("dockNotice");
 	auto *noticeLayout = new QVBoxLayout(noticePanel_);
@@ -259,7 +268,7 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	changePoll_->setObjectName("operationPoll");
 	connect(changePoll_, &QTimer::timeout, this, [this] {
 		if (operation_ == Operation::Stopping && now() - stopStartedAt_ >= 30000) {
-			operation_ = Operation::Idle;
+			cancelRecordingHandoff();
 			blog(LOG_WARNING, "[recording-folder-dock] Output stop timed out");
 			if (gameChange_) {
 				gameApplied_.clear();
@@ -271,7 +280,8 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 		} else {
 			continueFolderChange();
 		}
-		if (operation_ != Operation::Stopping) changePoll_->stop();
+		continueRecordingResume();
+		if (operation_ != Operation::Stopping && operation_ != Operation::Resuming) changePoll_->stop();
 		refresh();
 	});
 	auto *about = new AboutUpdates(this, settingsFile, [this] {
@@ -397,6 +407,7 @@ void FolderDock::refresh()
 	recents_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	presets_->setEnabled(!picker_ && operation_ == Operation::Idle && !editor_);
 	automatic_->setEnabled(!picker_ && operation_ == Operation::Idle);
+	resumeRecording_->setEnabled(automatic_->isChecked() && !picker_ && operation_ == Operation::Idle);
 	gameAuto_->setEnabled((gameDetectionSupported() || bool(gameProbe_)) && !picker_ && !editor_ &&
 			      operation_ == Operation::Idle);
 	bool hasGameLink = false;
@@ -615,6 +626,15 @@ void FolderDock::chooseFolder(const QString &folder, bool createMissing, bool ga
 		refresh();
 		return;
 	}
+	auto *config = obs_frontend_get_profile_config();
+	const auto target = destination(config);
+	if (!folder.isEmpty() && normalizedFolder(folder) == normalizedFolder(value(config, target.section, target.key)))
+		return;
+	resumeAfterSwitch_ = false;
+	resumeRequested_ = false;
+	handoffRevision_ = profileRevision_;
+	handoffFolder_ = value(config, target.section, target.key);
+	handoffKey_ = QString::fromUtf8(target.key);
 	gameChange_ = gameSelection;
 	pendingFolder_ = folder;
 	if (!automatic_->isChecked()) {
@@ -634,28 +654,27 @@ void FolderDock::continueFolderChange()
 {
 	if (operation_ != Operation::Stopping)
 		return;
-	if (gameChange_ && (recordingBusy_ || obs_frontend_recording_active())) {
-		operation_ = Operation::Idle;
-		gameChange_ = false;
-		pendingFolder_.clear();
-		gameApplied_.clear();
-		refresh();
+	auto *config = obs_frontend_get_profile_config();
+	if (!config || handoffRevision_ != profileRevision_ ||
+	    QString::fromUtf8(destination(config).key) != handoffKey_ ||
+	    normalizedFolder(value(config, destination(config).section, destination(config).key)) != normalizedFolder(handoffFolder_)) {
+		cancelRecordingHandoff();
+		notice_ = tr("OBS output settings changed. Recording was not resumed; choose the folder again.");
 		return;
 	}
 	// A second stop request during finalization can force-stop/truncate a recording.
-	if (!gameChange_ && !stopRecordingRequested_ && !recordingStopping_ && obs_frontend_recording_active()) {
+	if (!stopRecordingRequested_ && !recordingStopping_ && obs_frontend_recording_active()) {
 		stopRecordingRequested_ = true;
+		resumeAfterSwitch_ = resumeRecording_->isChecked();
 		obs_frontend_recording_stop();
 	}
 	if (recordingBusy_ || obs_frontend_recording_active())
 		return;
 	operation_ = Operation::Idle;
-	if (!unavailableReason().isEmpty()) {
-		if (gameChange_) {
-			gameApplied_.clear();
-			gameChange_ = false;
-			gameRetryAt_ = now() + 10000;
-		}
+	const auto reason = unavailableReason();
+	if (!reason.isEmpty()) {
+		cancelRecordingHandoff();
+		notice_ = reason;
 		refresh();
 		return;
 	}
@@ -677,14 +696,71 @@ void FolderDock::finishSelection(const QString &folder)
 {
 	QString error;
 	if (!applyFolder(folder, error)) {
+		resumeAfterSwitch_ = false;
 		notice_ = error;
 		if (gameChange_) {
 			gameApplied_.clear();
 			gameRetryAt_ = now() + 10000;
 		}
 	}
+	if (error.isEmpty() && resumeAfterSwitch_) beginRecordingResume();
 	gameChange_ = false;
 	refresh();
+}
+
+void FolderDock::cancelRecordingHandoff()
+{
+	if (gameChange_) {
+		gameApplied_.clear();
+		gameRetryAt_ = now() + 10000;
+		gameChange_ = false;
+	}
+	operation_ = Operation::Idle;
+	resumeAfterSwitch_ = false;
+	resumeRequested_ = false;
+	pendingFolder_.clear();
+}
+
+void FolderDock::beginRecordingResume()
+{
+	resumeAfterSwitch_ = false;
+	auto *config = obs_frontend_get_profile_config();
+	if (!config || shuttingDown_ || profileChanging_) return;
+	operation_ = Operation::Resuming;
+	handoffRevision_ = profileRevision_;
+	handoffKey_ = QString::fromUtf8(destination(config).key);
+	handoffFolder_ = value(config, destination(config).section, destination(config).key);
+	resumeStartedAt_ = now();
+	resumeRequested_ = false;
+	changePoll_->start();
+	QTimer::singleShot(0, this, &FolderDock::continueRecordingResume);
+}
+
+void FolderDock::continueRecordingResume()
+{
+	if (operation_ != Operation::Resuming) return;
+	auto *config = obs_frontend_get_profile_config();
+	if (!config || shuttingDown_ || profileChanging_ || handoffRevision_ != profileRevision_ ||
+	    QString::fromUtf8(destination(config).key) != handoffKey_ ||
+	    normalizedFolder(value(config, destination(config).section, destination(config).key)) != normalizedFolder(handoffFolder_)) {
+		cancelRecordingHandoff();
+		return;
+	}
+	if (obs_frontend_recording_active()) { cancelRecordingHandoff(); return; }
+	if (now() - resumeStartedAt_ >= 10000) {
+		recordingBusy_ = false;
+		recordingStopping_ = false;
+		cancelRecordingHandoff();
+		notice_ = tr("Recording did not resume. Check the OBS output error and start recording manually.");
+		blog(LOG_WARNING, "[recording-folder-dock] Recording resume timed out; no automatic retry");
+		return;
+	}
+	if (resumeRequested_ || picker_ || QApplication::activeModalWidget() || recordingBusy_ || recordingStopping_ ||
+	    !unavailableReason().isEmpty()) return;
+	// Exactly one request: retrying could create extra files or override a user's stop.
+	resumeRequested_ = true;
+	blog(LOG_INFO, "[recording-folder-dock] Starting new recording after folder switch");
+	obs_frontend_recording_start();
 }
 
 void FolderDock::openPicker()
@@ -719,6 +795,7 @@ void FolderDock::openPicker()
 		if (!selected.isEmpty())
 			finishSelection(selected.first());
 	});
+	connect(dialog, &QFileDialog::rejected, this, [this] { resumeAfterSwitch_ = false; });
 	connect(dialog, &QObject::destroyed, this, [this] {
 		if (operation_ == Operation::Choosing) operation_ = Operation::Idle;
 		refresh();
@@ -738,20 +815,29 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		}
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTING:
+		if (dock->operation_ == Operation::Stopping ||
+		    (dock->operation_ == Operation::Resuming && !dock->resumeRequested_))
+			dock->cancelRecordingHandoff();
 		dock->prepareRecordingFilename();
 		dock->recordingStopping_ = false;
 		dock->recordingBusy_ = true;
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
+		if (dock->operation_ == Operation::Resuming) dock->cancelRecordingHandoff();
 		dock->restoreRecordingFilename();
 		dock->recordingStopping_ = false;
 		dock->recordingBusy_ = true;
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STOPPING:
+		if (dock->operation_ == Operation::Resuming) dock->cancelRecordingHandoff();
 		dock->recordingStopping_ = true;
 		dock->recordingBusy_ = true;
 		break;
 	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+		if (dock->operation_ == Operation::Resuming) {
+			dock->cancelRecordingHandoff();
+			dock->notice_ = tr("Recording did not resume. Check the OBS output error and start recording manually.");
+		}
 		dock->recordingStopping_ = false;
 		dock->recordingBusy_ = false;
 		break;
@@ -775,7 +861,7 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		dock->restoreRecordingFilename();
 		dock->fallbackExecutable_.clear();
 		if (dock->healthCancel_) dock->healthCancel_->store(true);
-		dock->operation_ = Operation::Idle;
+		dock->cancelRecordingHandoff();
 		dock->gameChange_ = false;
 		dock->notice_.clear();
 		dock->profileChanging_ = true;
@@ -794,7 +880,7 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		dock->restoreRecordingFilename();
-		dock->operation_ = Operation::Idle;
+		dock->cancelRecordingHandoff();
 		dock->shuttingDown_ = true;
 		if (dock->picker_)
 			dock->picker_->reject();
@@ -881,10 +967,10 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 		gameCandidateSince_ = now();
 		return;
 	}
-	// Require two stable observations, never cut a recording, and respect manual override
+	// Require two stable observations, honor recording stop consent, and respect manual override
 	// until another linked game becomes active or all linked games have exited.
-	if (now() - gameCandidateSince_ < 1500 || now() < gameRetryAt_ || key == gameApplied_ || recordingBusy_ ||
-	    obs_frontend_recording_active() || operation_ != Operation::Idle || picker_ || editor_ ||
+	if (now() - gameCandidateSince_ < 1500 || now() < gameRetryAt_ || key == gameApplied_ ||
+	    (!automatic_->isChecked() && (recordingBusy_ || obs_frontend_recording_active())) || operation_ != Operation::Idle || picker_ || editor_ ||
 	    !unavailableReason(automatic_->isChecked()).isEmpty())
 		return;
 	auto *config = obs_frontend_get_profile_config();
