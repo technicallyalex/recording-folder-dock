@@ -24,8 +24,8 @@ int main(int argc, char **argv)
 	if (qEnvironmentVariableIsSet("RFD_TEST_DELAY")) {
 		QThread::msleep(2000);
 		QFile marker(qEnvironmentVariable("RFD_TEST_DELAY"));
-		marker.open(QIODevice::WriteOnly);
-		marker.write("survived");
+		if (!marker.open(QIODevice::WriteOnly) || marker.write("survived") != 8)
+			return 1;
 		return 0;
 	}
 	int failures = 0;
