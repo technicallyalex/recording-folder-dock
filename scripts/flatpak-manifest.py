@@ -20,7 +20,8 @@ manifest = {
     "build-extension": True,
     "separate-locales": False,
     "appstream-compose": False,
-    "build-options": {"prefix": "/app/plugins/RecordingFolderDock"},
+    "build-options": {"prefix": "/app/plugins/RecordingFolderDock",
+                      "env": {"CTEST_OUTPUT_ON_FAILURE": "1"}},
     "modules": [{
         "name": "recording-folder-dock",
         "buildsystem": "cmake-ninja",
