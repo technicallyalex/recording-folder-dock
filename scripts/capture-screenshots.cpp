@@ -265,8 +265,7 @@ int main(int argc, char **argv)
 		dock.resize(360, 620);
 		auto *notice = dock.findChild<QWidget *>("dockNotice");
 		dock.findChild<QLabel *>("dockNoticeText")
-			->setText(
-				"Replay did not restart. Check Replay Buffer in OBS Output Settings and any output error.");
+			->setText("Recording did not resume. Check the OBS output error and start recording manually.");
 		notice->show();
 		dock.resize(520, 650);
 		capture(&dock, "dock-error");

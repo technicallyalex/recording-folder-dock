@@ -32,7 +32,7 @@ Start OBS and enable **Docks → Recording Folder**. For OBS 31.1–32, keep [v1
 - **Auto-stop recording** stops an active recording before a folder or preset change, including game-driven changes. With it off, stop recording yourself before a manual change; game-driven changes wait. The toggle remembers its state.
 - **Auto-resume recording** requires Auto-stop. It starts a new file in the new folder only when the plugin stopped an active recording for that change. It is off by default and remembers your choice. With it off, recording stays stopped. Switching while idle never starts recording. There is a brief gap between files; this is not seamless recording.
 
-Canceling the folder picker or a failed folder change leaves recording stopped. If resuming fails, the dock shows an error and does not retry automatically; check OBS and start recording manually.
+Known destinations are checked before auto-stop; a failed check leaves the current recording running. Canceling the folder picker, or a failure after recording has stopped, leaves it stopped. If resuming fails, the dock shows an error and does not retry automatically; check OBS and start recording manually.
 
 The plugin never starts or stops the replay buffer. An active OBS replay buffer keeps running during folder changes and retains unsaved footage; an inactive buffer stays off. Future replay saves use the new folder. Canceling the picker leaves the destination unchanged. A save already being processed keeps its original destination. No extra encoding or replay-file moves are used. Unsupported replay outputs must be stopped manually.
 
