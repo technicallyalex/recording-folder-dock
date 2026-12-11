@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "settings-store.hpp"
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -37,9 +38,15 @@ bool saveSettingsAtomically(const QString &file, const std::function<void(QSetti
 	QFile input(stagedFile);
 	if (!input.open(QIODevice::ReadOnly))
 		return fail(input.errorString());
-	const QByteArray bytes = input.readAll();
+	QByteArray bytes = input.readAll();
 	if (input.error() != QFile::NoError)
 		return fail(input.errorString());
+	// QSettings detects external replacements by size and millisecond timestamp.
+	// A same-length value edit can finish within the same clock tick. One harmless
+	// trailing newline guarantees a different fingerprint without extra writes or
+	// artificial timestamps; staging canonicalizes it away on the next save.
+	if (bytes.size() == QFileInfo(file).size())
+		bytes.append('\n');
 	QSaveFile output(file);
 	// Keep atomic replacement mandatory, even on filesystems without rename support.
 	output.setDirectWriteFallback(false);
