@@ -21,6 +21,9 @@ manifest = {
     "separate-locales": False,
     "appstream-compose": False,
     "build-options": {"prefix": "/app/plugins/RecordingFolderDock",
+                      # libobs startup needs a display for replay formatter tests.
+                      # Test-only access leaves the installed extension unchanged.
+                      "test-args": ["--socket=x11", "--share=ipc"],
                       "env": {"CTEST_OUTPUT_ON_FAILURE": "1"}},
     "modules": [{
         "name": "recording-folder-dock",

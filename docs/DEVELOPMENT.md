@@ -23,6 +23,8 @@ bash scripts/build-linux.sh
 
 For other distributions, install their OBS and Qt development packages. The OBS PPA includes its own headers; do not mix it with Ubuntu's separate `libobs-dev` package.
 
+On a headless builder, install `xvfb` and `xauth`, then run `xvfb-run -a bash scripts/build-linux.sh`. The replay formatter tests initialize libobs, which requires a display even when Qt uses its minimal platform.
+
 ## Flatpak
 
 Install Flatpak, flatpak-builder, Python 3, and Git. Commit source changes before building; the script archives one resolved `HEAD` revision and uses the OBS Flatpak's matching SDK. It rejects uncommitted source/build inputs so the package version and archived source agree. The default OBS branch is stable.
@@ -30,6 +32,8 @@ Install Flatpak, flatpak-builder, Python 3, and Git. Commit source changes befor
 ```sh
 bash scripts/build-flatpak.sh
 ```
+
+On a headless builder, install `xvfb` and `xauth` and prefix that command with `xvfb-run -a`. The generated manifest grants X11 and shared IPC access only during tests; it does not change installed extension permissions.
 
 Flatpak staging uses a unique versioned working directory on every run; source archives never overlay old files. Build metadata records the resolved OBS application, runtime and SDK refs and OSTree commits, plus SDK compiler and build-tool versions. Set `RFD_FLATPAK_OBS_REF` (full application ref), `RFD_FLATPAK_OBS_COMMIT`, `RFD_FLATPAK_RUNTIME_COMMIT`, and `RFD_FLATPAK_SDK_COMMIT` to request retained historical inputs (the extension branch follows the selected OBS branch); the remote must still supply those commits. The generated manifest pins the resolved OBS application and SDK commits. The recorded runtime commit describes the installed runtime; it is not an independent manifest runtime lock because the extension builds against OBS.
 
