@@ -57,7 +57,7 @@ Choose what happens when a folder or preset changes during a recording:
 | **Stop recording** | Finish the current file, switch folders, and leave recording stopped. |
 | **Continue in new folder** | Finish the current file, switch folders, and start a new recording there. |
 
-These are exclusive choices. Switching while idle never starts a recording. Continuing creates a separate file with a brief gap; OBS stays open.
+These are exclusive choices. Switching while idle never starts a recording. Continuing creates a separate file; its first video frame depends on the encoder's next keyframe. OBS stays open.
 
 In **Keep recording**, choosing another destination replaces the pending choice. Choosing the current folder cancels it. The displayed path stays on the current destination until the switch; hover it to see the pending folder. The destination is checked again when recording finishes. Profile/output changes cancel the pending switch.
 
