@@ -6,6 +6,8 @@
 #include <array>
 
 class QLabel;
+class QToolButton;
+class QRadioButton;
 class QLineEdit;
 class QListView;
 class QPushButton;
@@ -34,16 +36,28 @@ public:
 	QListView *listView() const { return list_; }
 	QPushButton *browseButton() const { return browse_; }
 	QPushButton *linkButton() const { return link_; }
-	QPushButton *filenameButton() const { return filenames_; }
+	QVBoxLayout *sidebarLayout() const { return sidebar_; }
+	void setActiveFolder(const QString &folder);
+	void setActivePresetId(const QString &id);
+	void expandOptions();
+	QPushButton *useButton() const { return use_; }
+	int fieldLabelWidth() const { return labelWidth_; }
+	void appendEditorWidget(QWidget *widget);
+	void setGlobalWidget(QWidget *widget);
+	int contentMinimumHeight(int width) const;
+	int contentMinimumWidth() const;
 	QLabel *errorLabel() const { return error_; }
 	void showValidation(int field, const QString &message);
 	QByteArray splitterState() const;
 	void restoreSplitter(const QByteArray &state);
 signals:
 	void selectionChanged();
+	void activationRequested(int row);
+	void presetMenuRequested(const QPoint &globalPosition);
 
 protected:
 	bool eventFilter(QObject *object, QEvent *event) override;
+	void changeEvent(QEvent *event) override;
 
 private:
 	void refreshFields();
@@ -60,12 +74,22 @@ private:
 	QLabel *error_;
 	QPushButton *browse_;
 	QPushButton *link_;
-	QPushButton *clear_;
-	QPushButton *filenames_;
-	QWidget *filenameOptions_;
+	QPushButton *use_;
+	QVBoxLayout *form_;
+	QVBoxLayout *right_;
+	QToolButton *menuButton_;
+	QWidget *options_;
+	QVBoxLayout *sidebar_;
+	QString activeFolder_;
+	QString activeId_;
+	bool activeById_ = false;
+	void updateMenuButton();
 	QVBoxLayout *emptyLayout_;
 	QVBoxLayout *outer_;
 	std::array<QLineEdit *, 4> fields_{};
+	std::array<QLabel *, 4> labels_{};
+	int labelWidth_ = 0;
+	void updateLabelWidths();
 	std::array<QVBoxLayout *, 4> sections_{};
 	int currentField_ = 0;
 	QPersistentModelIndex displayedPreset_;

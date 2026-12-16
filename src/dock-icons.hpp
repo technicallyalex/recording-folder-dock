@@ -25,7 +25,9 @@ enum Kind {
 	Confirmed,
 	LogoBadge,
 	StopRecording,
-	ResumeRecording
+	ResumeRecording,
+	MechanicalSwitch,
+	WaitRecording
 };
 class Engine final : public QIconEngine {
 public:
@@ -62,6 +64,19 @@ public:
 			p->drawPath(shape);
 		};
 		switch (kind_) {
+		case MechanicalSwitch:
+			p->drawRoundedRect(QRectF(4, 12, 16, 9), 2, 2);
+			p->drawEllipse(QRectF(8.5, 13, 7, 5));
+			p->drawLine(QPointF(12, 15), QPointF(16, 5));
+			p->setPen(QPen(color, 3.5, Qt::SolidLine, Qt::RoundCap));
+			p->drawLine(QPointF(16, 5), QPointF(17, 2.5));
+			break;
+		case WaitRecording:
+			p->drawLine(QPointF(5, 3), QPointF(19, 3));
+			p->drawLine(QPointF(5, 21), QPointF(19, 21));
+			path({{7, 4}, {7, 7}, {17, 17}, {17, 20}});
+			path({{17, 4}, {17, 7}, {7, 17}, {7, 20}});
+			break;
 		case ResumeRecording:
 			p->drawLine(QPointF(6, 4), QPointF(6, 20));
 			path({{10, 5}, {20, 12}, {10, 19}, {10, 5}});
