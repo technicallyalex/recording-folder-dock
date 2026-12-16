@@ -2,6 +2,22 @@
 #pragma once
 #include <QString>
 
+enum class FilenameNamingMode { Off = 0, Presets = 1, UnmatchedGame = 2 };
+
+inline FilenameNamingMode filenameNamingModeFromValue(int value)
+{
+	return value == 1   ? FilenameNamingMode::Presets
+	       : value == 2 ? FilenameNamingMode::UnmatchedGame
+			    : FilenameNamingMode::Off;
+}
+
+inline FilenameNamingMode filenameNamingModeFromLegacy(bool preset, bool global)
+{
+	return global   ? FilenameNamingMode::UnmatchedGame
+	       : preset ? FilenameNamingMode::Presets
+			: FilenameNamingMode::Off;
+}
+
 // Labels are literal filename components, never OBS formatting tokens or paths.
 inline QString filenameLabel(QString label)
 {
@@ -19,18 +35,8 @@ inline QString filenameLabel(QString label)
 	return label;
 }
 
-inline QString recordingFilenameFormat(const QString &original, const QString &label, QString executable,
-				       bool presetEnabled, bool fallbackEnabled)
+inline QString presetRecordingLabel(const QString &name, const QString &customLabel)
 {
-	QString prefix = presetEnabled ? filenameLabel(label) : QString();
-	if (prefix.isEmpty() && fallbackEnabled) {
-		if (executable.endsWith(".exe", Qt::CaseInsensitive))
-			executable.chop(4);
-		prefix = filenameLabel(executable);
-	}
-	if (prefix.isEmpty())
-		return original;
-	// OBS also permits subdirectories in its format. Prefix the basename only.
-	const auto slash = qMax(original.lastIndexOf('/'), original.lastIndexOf('\\'));
-	return original.left(slash + 1) + prefix + '_' + original.mid(slash + 1);
+	const auto custom = filenameLabel(customLabel);
+	return custom.isEmpty() ? filenameLabel(name) : custom;
 }

@@ -29,8 +29,9 @@ Recording Folder Dock for native Linux
 Requires OBS 33 or newer. Installs to $XDG_DATA_HOME/obs-studio/plugins
 (default: ~/.local/share/obs-studio/plugins).
 
-This binary targets Ubuntu 24.04 x86-64 with the OBS Project PPA.
-Other native distributions should build from source or use OBS Flatpak.
+Built with Ubuntu 24.04 / OBS Project PPA SDK dependencies.
+Runtime-tested with OBS 33.0.3 on Ubuntu 26.04; installed OBS 33+ is required.
+Other distributions should build from source or use OBS Flatpak.
 BUILD-INFO.txt records the exact build dependencies.
 
 Help: https://github.com/technicallyalex/recording-folder-dock

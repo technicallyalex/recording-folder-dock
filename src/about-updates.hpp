@@ -17,6 +17,7 @@ public:
 	void check(bool automatic = false);
 	void preview(const QJsonObject &release);
 	std::function<void(bool)> updateAvailable;
+	std::function<bool(bool)> dockDisplayChanged;
 
 private:
 	void render(const QJsonObject &release);

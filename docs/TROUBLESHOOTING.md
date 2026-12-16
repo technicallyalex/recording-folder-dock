@@ -1,25 +1,52 @@
 # Troubleshooting
 
-| Symptom | Check | What to do |
-| --- | --- | --- |
-| Game preset does not switch | Auto-switch preset by game enabled; saved executable matches the actual game; recording/replay state | Link the game instead of its launcher. The picker filters system/background entries; if a game is missing, enter its executable filename in the Linked game field. Stop recording or enable Auto-stop recording. Standard OBS replay buffering does not block switching; wait for any replay startup/shutdown to finish. Multiple running matches hold the current folder. |
-| Automatic folder switching is disabled in Flatpak | OBS is sandboxed | Use native Windows/Linux OBS for detection. Manual presets and folder selection still work in Flatpak. |
-| Dock is missing | OBS version, architecture and package type; **Docks → Recording Folder** | Restart OBS after installation. Check OBS's log for a plugin load error and confirm the [installation location](INSTALLATION.md). |
-| Recording does not resume | Auto-stop and Auto-resume enabled; recording was active before switching; OBS output errors | Resuming creates a new file after the old one finishes. Idle recordings, canceled/failed changes and recordings already stopping are not started. A failed start is not retried automatically; check OBS and start manually. |
-| Recording filename has no preset label | Add preset filename label enabled; a saved label exists; only one preset uses the active folder | Set Filename label in **+**, enable naming in **Recording filename options…**, then save preset edits. Labels apply to the next recording, not replay saves. Duplicate destination presets do not select a label automatically. |
-| Executable fallback has no name | Option enabled, application observed and platform support | Start the game before recording. Windows uses an executable name; native Linux needs an unambiguous linked game. Flatpak supports preset labels only. Without an available name, OBS keeps its original filename. |
-| Folder checks report a missing helper | Complete package installed | Close OBS and reinstall the whole package, including `rfd-filesystem-helper` and `data`. Copying only the DLL or `.so` is insufficient. |
-| Folder shows a cross | Drive connected, permissions, full path and OBS sandbox access | Reconnect the original drive, edit the preset, or choose another folder. A checkmark is a lightweight access indication, not a disk-space or recording guarantee. |
-| Folder shows a neutral indicator | The first check for this destination is pending | Allow the check to finish. A slow filesystem can delay it; repeated failures back off to at most one routine check per 32 seconds. |
-| A preset cannot be saved | Highlighted field and specific error in the editor | Use a unique name and a full path, or use Choose… to select a folder. New or changed paths create missing folders when saved. |
-| A deleted preset folder is not recreated immediately | Original drive available and preset drive binding established | Background recovery waits for the next check. A missing legacy preset may need selecting once to confirm its drive. Use Choose folder to explicitly rebind a moved destination. |
-| Flatpak cannot access a folder | OBS's sandbox permissions | Grant OBS access to the specific destination through your Flatpak permission settings, then retry. Do not grant unrelated filesystem access. |
-| Installer reports access denied on an old `.pdb` | Whether the new DLL and `data` were installed and whether a legacy DLL remains | The debug-symbol file is not a loadable plugin. Check the new files against the extracted package. Retry cleanup from Administrator PowerShell if needed; preserve the backup. |
+## Installation and folder access
 
-Use **Dismiss** to hide a failure message. A different problem or another failed folder-change attempt can show a new message. Successful actions do not add status text. Preset editor **Save** saves all edits without changing the destination. **Save and use selected** saves all edits and applies the selected preset; any invalid preset must be fixed first. Validation selects that preset and focuses the relevant field.
+| Symptom | What to do |
+| --- | --- |
+| Dock is missing | Confirm OBS 33+, the correct package and **Docks → Recording Folder**. Restart after installing; check OBS's log and the [installation paths](INSTALLATION.md). |
+| Missing filesystem helper | Close OBS and reinstall the complete package, including `rfd-filesystem-helper` and `data`. The DLL or `.so` alone is insufficient. |
+| Folder shows a cross | Check the original drive, full path, write permissions and Flatpak access. Reconnect the drive, edit the preset or choose another folder. A checkmark reports access, not free space or guaranteed recording success. |
+| Folder shows a neutral indicator | Its access check is pending. Slow filesystems take longer; repeated failures back off to at most one routine check per 32 seconds. |
+| Deleted preset folder is not recreated | Allow the next background check and confirm the original drive is present. A missing unbound legacy preset may require selecting once. Choose folder can rebind a moved destination. |
+| Flatpak cannot access a folder | Grant OBS access to that destination in your Flatpak permission settings, then retry. |
+| Installer retains an old `.pdb` | Debug symbols are not a loadable plugin. Verify the new DLL, helper and data against the package; keep the backup. Other cleanup errors can occur after new files are installed—inspect the reported path before retrying from Administrator PowerShell. |
 
-Folder changes preserve an active standard OBS replay buffer. Future saves use the new folder; a save already in progress can still use the previous folder. Canceling leaves the destination unchanged. The dock refuses unsupported live replay outputs instead of stopping them. Manually stopping replay in OBS still discards unsaved footage. The plugin never starts or stops replay. **Auto-stop recording** stops recordings before manual or game-driven folder changes. **Auto-resume recording** starts a new file afterward only if the plugin stopped that recording. With resume off, recording stays stopped. Known destinations are checked before auto-stop, so a failed check leaves an active recording running. Canceling the picker or a failure after the recording has stopped leaves it stopped.
+## Presets and game detection
 
-For a report, include plugin and OBS versions, operating system, package type, steps to reproduce and the relevant `[recording-folder-dock]` log entries. Review logs and screenshots for personal folder names or other private details before sharing. [Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues).
+**Selecting a preset edits it.** Use **Use [preset name] and close** to save and activate, or double-click to activate while keeping the manager open. **Save changes** saves without activating or closing. **Cancel** discards unsaved drafts; completed switches remain active. **In use** marks the confirmed destination.
 
-[Back to the README](../README.md) · [Installation and migration](INSTALLATION.md)
+If a preset cannot be saved, correct its highlighted field: use a unique name and an absolute path, or browse with **Choose…**. Saving a valid new/changed path creates missing folders.
+
+If automatic switching does not work:
+
+1. Enable **Auto** beside the dock's preset button.
+2. Link the actual game executable. Matching uses the executable, not the preset name or launcher; enter the filename manually if the picker omits it.
+3. Close folder pickers and finish any replay startup/shutdown. Keep recording waits until recording stops; Stop recording and Continue in new folder allow a handoff during recording.
+
+Ambiguous matches keep the current folder. Native Linux detection is limited; **Flatpak cannot inspect host games**. Manual presets still work there.
+
+For an unlinked game, **Without a preset → Folder** controls automatic routing: Keep current folder, Use OBS recording folder, or Custom path. Save the settings and enable dock Auto. Its filename rules apply only outside preset folders.
+
+## Recording and replay
+
+- **Recording did not resume:** select Continue in new folder. It resumes only when this operation stopped an active recording and successfully changed folders. Idle changes, cancellation and failed switches do not start recording. Check the error and OBS log; failed starts are not retried automatically.
+- **A very short recording is empty with replay active:** OBS can wait for the encoder's next keyframe. Try a longer clip or a shorter keyframe interval in OBS's encoder settings. This also occurs with native filenames and the plugin disabled.
+- **Folder appears unchanged in Keep recording:** the active file stays in its original folder. Hover the path to inspect the pending destination; the latest selection replaces it. Choosing the current folder cancels it, and profile/output changes discard it.
+- **Replay saved to the previous folder:** a save already in progress may use its previous destination. Future saves use the new folder. Unsupported live replay outputs must be stopped manually; the plugin never starts or stops replay.
+
+Known destinations are checked before stopping recording. Failed preflight leaves it running. Canceling a picker or failing after a stop leaves recording stopped.
+
+## Filenames and appearance
+
+For a missing filename label, check the active preset and the correct **Recording filename** or **Replay filename** rule. Use OBS filename preserves OBS naming. Linked-game naming requires an executable; Auto uses the label, link or recent detection. Custom patterns can use `{game}` or `{label}`. See the [filename reference](../README.md#recording-and-replay-filenames).
+
+Auto needs a usable name. Windows can detect a foreground application; native Linux needs an unambiguous linked game. Flatpak cannot inspect host executables. Without a usable name, Auto keeps OBS naming.
+
+To restore button labels, choose **About & Updates → Dock display → Full**. Compact uses icons with tooltips across the dock. Both follow OBS's appearance settings.
+
+## Report an issue
+
+Include plugin/OBS versions, operating system, package type, reproduction steps and relevant `[recording-folder-dock]` log entries. Remove personal paths or other private details from shared logs/screenshots.
+
+[Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues) · [README](../README.md) · [Installation](INSTALLATION.md)

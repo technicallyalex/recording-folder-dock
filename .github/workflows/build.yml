@@ -46,10 +46,10 @@ jobs:
         run: |
           sudo add-apt-repository --yes ppa:obsproject/obs-studio
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ pkg-config python3 obs-studio qt6-base-dev libsimde-dev
+          sudo apt-get install -y cmake ninja-build g++ pkg-config python3 obs-studio qt6-base-dev libsimde-dev xvfb xauth
           dpkg -L obs-studio | grep -E 'include|cmake|pkgconfig'
       - name: Build, test, and package
-        run: bash scripts/build-linux.sh
+        run: xvfb-run -a bash scripts/build-linux.sh
       - uses: actions/upload-artifact@v5
         with:
           name: recording-folder-dock-linux-x86_64
@@ -64,10 +64,10 @@ jobs:
       - name: Install Flatpak build tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          sudo apt-get install -y flatpak flatpak-builder xvfb xauth
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and test against OBS Flatpak runtime
-        run: bash scripts/build-flatpak.sh
+        run: xvfb-run -a bash scripts/build-flatpak.sh
       - uses: actions/upload-artifact@v5
         with:
           name: recording-folder-dock-flatpak-x86_64

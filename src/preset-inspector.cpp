@@ -4,6 +4,7 @@
 #include "plugin-ui.hpp"
 #include <QAbstractItemView>
 #include <QLabel>
+#include <QFrame>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListView>
@@ -14,52 +15,71 @@
 #include <QStackedWidget>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
+#include <QToolButton>
+#include <QDir>
+#include <QPainter>
+#include <QRadioButton>
 
 namespace {
+constexpr int ActiveRole = Qt::UserRole + 1;
+class PresetMenuButton final : public QToolButton {
+public:
+	using QToolButton::QToolButton;
+
+protected:
+	void paintEvent(QPaintEvent *event) override
+	{
+		QToolButton::paintEvent(event);
+		QPainter painter(this);
+		painter.setPen(Qt::NoPen);
+		painter.setBrush(palette().color(underMouse() ? QPalette::ButtonText : QPalette::HighlightedText));
+		for (int dx : {-5, 0, 5})
+			painter.drawEllipse(QPointF(width() / 2.0 + dx, height() / 2.0), 1.3, 1.3);
+	}
+};
 class PresetNameDelegate final : public QStyledItemDelegate {
 public:
 	using QStyledItemDelegate::QStyledItemDelegate;
-	void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override
+	void paint(QPainter *painter, const QStyleOptionViewItem &source, const QModelIndex &index) const override
 	{
-		QStyledItemDelegate::initStyleOption(option, index);
-		if (option->text.trimmed().isEmpty())
-			option->text = QCoreApplication::translate("PresetInspector", "New preset");
-	}
-};
-class FilenameOptionsButton final : public PluginUi::StableButton {
-public:
-	using PluginUi::StableButton::StableButton;
-	bool hasHeightForWidth() const override { return true; }
-	int heightForWidth(int width) const override
-	{
-		return qMax(PluginUi::StableButton::sizeHint().height(),
-			    fontMetrics().boundingRect(QRect(0, 0, qMax(40, width - 16), 1000),
-						       Qt::TextWordWrap | Qt::TextShowMnemonic, text())
-					    .height() +
-				    8);
-	}
-
-protected:
-	void resizeEvent(QResizeEvent *event) override
-	{
-		PluginUi::StableButton::resizeEvent(event);
-		const int needed = heightForWidth(width());
-		if (minimumHeight() != needed)
-			setMinimumHeight(needed);
-	}
-	void paintEvent(QPaintEvent *) override
-	{
-		QStyleOptionButton option;
-		initStyleOption(&option);
+		QStyleOptionViewItem option(source);
+		initStyleOption(&option, index);
+		const auto text = option.text.trimmed().isEmpty()
+					  ? QCoreApplication::translate("PresetInspector", "New preset")
+					  : option.text;
+		const bool selected = option.state & QStyle::State_Selected;
 		option.text.clear();
-		QStylePainter painter(this);
-		painter.drawControl(QStyle::CE_PushButton, option);
-		painter.setPen(
-			palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
-		painter.drawText(rect().adjusted(8, 4, -8, -4),
-				 Qt::AlignCenter | Qt::TextWordWrap | Qt::TextShowMnemonic, text());
+		option.widget->style()->drawControl(QStyle::CE_ItemViewItem, &option, painter, option.widget);
+		painter->save();
+		painter->setPen(option.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
+		const bool active = index.data(ActiveRole).toBool();
+		const auto badge = QCoreApplication::translate("PresetInspector", "In use");
+		const int badgeWidth = active ? option.fontMetrics.horizontalAdvance(badge) + 16 : 0;
+		auto textRect = option.rect.adjusted(8, 0, (selected ? -29 : -7) - badgeWidth, 0);
+		painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+				  option.fontMetrics.elidedText(text, Qt::ElideRight, textRect.width()));
+		if (active) {
+			QRect badgeRect(option.rect.right() - badgeWidth - (selected ? 29 : 7), option.rect.top(),
+					badgeWidth, option.rect.height());
+			painter->setPen(Qt::NoPen);
+			painter->setBrush(QColor("#276b37"));
+			painter->drawRoundedRect(badgeRect.adjusted(0, 5, 0, -5), 3, 3);
+			painter->setPen(Qt::white);
+			painter->drawText(badgeRect, Qt::AlignCenter, badge);
+		}
+		painter->restore();
 	}
 };
+QString folderKey(const QString &path)
+{
+	if (path.isEmpty())
+		return {};
+	auto key = QDir::cleanPath(QDir::fromNativeSeparators(path));
+#ifdef Q_OS_WIN
+	key = key.toCaseFolded();
+#endif
+	return key;
+}
 } // namespace
 
 PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
@@ -68,21 +88,57 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	outer_ = new QVBoxLayout(this);
 	outer_->setContentsMargins(0, 0, 0, 0);
 	outer_->setSpacing(6);
-	splitter_ = new QSplitter(Qt::Horizontal, this);
+	auto *presetGroup = new QFrame(this);
+	presetGroup->setObjectName("presetWorkspacePanel");
+	auto *groupLayout = new QVBoxLayout(presetGroup);
+	groupLayout->setContentsMargins(8, 8, 8, 8);
+	splitter_ = new QSplitter(Qt::Horizontal, presetGroup);
 	splitter_->setObjectName("presetSplitter");
 	splitter_->setChildrenCollapsible(false);
-	outer_->addWidget(splitter_, 1);
-	model_ = new QStandardItemModel(rows, 4, this);
+	groupLayout->addWidget(splitter_);
+	outer_->addWidget(presetGroup, 1);
+	model_ = new QStandardItemModel(rows, 9, this);
 	model_->setHorizontalHeaderLabels(
 		{tr("Preset name"), tr("Recording folder"), tr("Linked game"), tr("Filename label")});
-	listStack_ = new QStackedWidget(splitter_);
-	listStack_->setMinimumWidth(150);
+	auto *sidebar = new QWidget(splitter_);
+	sidebar_ = new QVBoxLayout(sidebar);
+	sidebar_->setContentsMargins(0, 0, 0, 0);
+	sidebar_->setSpacing(8);
+	listStack_ = new QStackedWidget(sidebar);
+	sidebar_->addWidget(listStack_, 1);
+	sidebar->setMinimumWidth(210);
 	list_ = new QListView(listStack_);
 	list_->setObjectName("presetList");
 	list_->setAccessibleName(tr("Recording folder presets"));
 	list_->setModel(model_);
 	list_->setModelColumn(0);
+	connect(list_, &QListView::doubleClicked, this, [this](const QModelIndex &index) {
+		if (!index.isValid())
+			return;
+		selectPreset(index.row());
+		if (use_->isEnabled())
+			emit activationRequested(index.row());
+	});
 	list_->setItemDelegate(new PresetNameDelegate(list_));
+	list_->viewport()->installEventFilter(this);
+	list_->setContextMenuPolicy(Qt::CustomContextMenu);
+	menuButton_ = new PresetMenuButton(list_->viewport());
+	menuButton_->setObjectName("presetMenuButton");
+	menuButton_->setFixedSize(24, 24);
+	menuButton_->setAutoRaise(true);
+	menuButton_->setAccessibleName(tr("Preset actions"));
+	menuButton_->setToolTip(tr("Preset actions"));
+	menuButton_->hide();
+	connect(menuButton_, &QToolButton::clicked, this,
+		[this] { emit presetMenuRequested(menuButton_->mapToGlobal(QPoint(0, menuButton_->height()))); });
+	connect(list_, &QListView::customContextMenuRequested, this, [this](const QPoint &point) {
+		const auto index = list_->indexAt(point);
+		if (!index.isValid())
+			return;
+		selectPreset(index.row());
+		emit presetMenuRequested(list_->viewport()->mapToGlobal(point));
+	});
+	connect(list_->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { updateMenuButton(); });
 	list_->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	list_->setSelectionMode(QAbstractItemView::SingleSelection);
 	list_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -95,7 +151,12 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	emptyList->setAlignment(Qt::AlignCenter);
 	emptyList->setWordWrap(true);
 	listStack_->addWidget(emptyList);
-	details_ = new QStackedWidget(splitter_);
+	auto *right = new QWidget(splitter_);
+	right_ = new QVBoxLayout(right);
+	right_->setContentsMargins(14, 0, 0, 0);
+	details_ = new QStackedWidget(right);
+	details_->setObjectName("presetDetailsPanel");
+	right_->addWidget(details_, 1);
 	details_->setMinimumWidth(360);
 	scroll_ = new QScrollArea(details_);
 	scroll_->setObjectName("presetDetailsScroll");
@@ -107,13 +168,25 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	auto *content = new PluginUi::ScrollContent;
 	content->setObjectName("presetDetails");
 	auto *form = new QVBoxLayout(content);
-	form->setContentsMargins(14, 0, 0, 0);
+	form_ = form;
+	form->setContentsMargins(0, 0, 0, 0);
 	form->setSpacing(7);
 	heading_ = new QLabel(content);
 	heading_->setObjectName("presetSelectionHeading");
 	heading_->setTextFormat(Qt::PlainText);
 	heading_->setWordWrap(true);
-	form->addWidget(heading_);
+	auto *header = new QHBoxLayout;
+	header->addWidget(heading_, 1);
+	use_ = new PluginUi::StableButton(tr("Use preset"), content);
+	use_->setObjectName("saveUsePreset");
+
+	form->addLayout(header);
+	auto *optionsHeading = new QLabel(tr("Game & filename"), content);
+	optionsHeading->setObjectName("presetOptionsHeading");
+	options_ = new QWidget(content);
+	auto *optionalLayout = new QVBoxLayout(options_);
+	optionalLayout->setContentsMargins(0, 0, 0, 0);
+	optionalLayout->setSpacing(7);
 	const QStringList captions{tr("Preset &name"), tr("Recording &folder"), tr("Linked &game (optional)"),
 				   tr("Filename &label (optional)")};
 	const QStringList objects{"presetName", "presetFolder", "presetGame", "presetFilenameLabel"};
@@ -122,6 +195,8 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 		section->setSpacing(3);
 		sections_[column] = section;
 		auto *label = new QLabel(captions[column], content);
+		labels_[column] = label;
+		label->setObjectName(objects[column] + "Label");
 		auto *edit = new QLineEdit(content);
 		fields_[column] = edit;
 		edit->setObjectName(objects[column]);
@@ -129,7 +204,10 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 		edit->setMinimumWidth(40);
 		edit->installEventFilter(this);
 		label->setBuddy(edit);
-		section->addWidget(label);
+		auto *fieldRow = new QHBoxLayout;
+
+		fieldRow->addWidget(label);
+		section->addLayout(fieldRow);
 		if (column == 1) {
 			auto *row = new QHBoxLayout;
 			row->setSpacing(6);
@@ -139,7 +217,7 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 			browse_->setAccessibleName(tr("Choose folder for selected preset"));
 			DockIcons::set(browse_, DockIcons::Folder);
 			row->addWidget(browse_);
-			section->addLayout(row);
+			fieldRow->addLayout(row, 1);
 		} else if (column == 2) {
 			auto *group = new PluginUi::ScrollContent;
 			auto *row = new QHBoxLayout(group);
@@ -154,20 +232,23 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 			link_->setObjectName("linkRunningGame");
 			link_->setAccessibleName(tr("Link running game to selected preset"));
 			DockIcons::set(link_, DockIcons::Gamepad);
-			clear_ = new PluginUi::StableButton(tr("Clear"), actions);
-			clear_->setObjectName("clearPresetGame");
-			clear_->setAccessibleName(tr("Clear selected preset’s game link"));
 			tools->addWidget(link_);
-			tools->addWidget(clear_);
 			row->addWidget(actions);
 			new PluginUi::ResponsiveActions(group, row, edit, actions);
-			section->addWidget(group);
+			fieldRow->addWidget(group, 1);
 			auto *hint = new QLabel(tr("Use the game executable, not its launcher."), content);
 			hint->setWordWrap(true);
 			section->addWidget(hint);
 		} else
-			section->addWidget(edit);
-		form->addLayout(section);
+			fieldRow->addWidget(edit, 1);
+		if (column == 2) {
+			optionsHeading->hide();
+			form->addWidget(options_);
+		}
+		if (column >= 2)
+			optionalLayout->addLayout(section);
+		else
+			form->addLayout(section);
 		connect(edit, &QLineEdit::textChanged, this, [this, column](const QString &text) {
 			const int row = currentRow();
 			if (row < 0)
@@ -180,24 +261,14 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	}
 	fields_[1]->setPlaceholderText(tr("Full recording folder path"));
 	fields_[2]->setPlaceholderText(tr("No game linked"));
-	fields_[3]->setPlaceholderText(tr("No filename label"));
-	fields_[3]->setToolTip(
-		tr("Optional name added before OBS’s filename when enabled in Recording filename options."));
-	filenameOptions_ = new PluginUi::ScrollContent;
-	auto *filenameRow = new QHBoxLayout(filenameOptions_);
-	filenameRow->setContentsMargins(0, 0, 0, 0);
-	filenameRow->setSpacing(6);
-	sections_[3]->removeWidget(fields_[3]);
-	filenameRow->addWidget(fields_[3], 1);
-	filenames_ = new FilenameOptionsButton(tr("Recording filename options…"), filenameOptions_);
-	filenames_->setObjectName("filenameSettings");
-	filenames_->setToolTip(tr(
-		"Choose whether to add preset labels or executable names before OBS’s filename. These options apply to all recordings; filename labels are specific to each preset."));
-	filenames_->setAccessibleDescription(filenames_->toolTip());
-	filenames_->installEventFilter(this);
-	filenameRow->addWidget(filenames_);
-	new PluginUi::ResponsiveActions(filenameOptions_, filenameRow, fields_[3], filenames_);
-	sections_[3]->addWidget(filenameOptions_);
+	fields_[3]->setPlaceholderText(tr("Optional game name"));
+	fields_[3]->setToolTip(tr("Optional name for game-based filenames and the {game} or {label} tokens."));
+	auto *filenameHint = new QLabel(
+		tr("Linked-game naming uses the executable when blank; custom patterns can use the preset name."),
+		content);
+	filenameHint->setObjectName("secondaryText");
+	filenameHint->setWordWrap(true);
+	sections_[3]->addWidget(filenameHint);
 	form->addStretch();
 	scroll_->setWidget(content);
 	details_->addWidget(scroll_);
@@ -249,20 +320,19 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 		refreshFields();
 		emit selectionChanged();
 	});
-	connect(clear_, &QPushButton::clicked, fields_[2], &QLineEdit::clear);
+	updateLabelWidths();
 	updateTabOrder();
 	refreshFields();
 }
 void PresetInspector::updateTabOrder()
 {
-	QWidget::setTabOrder(list_, fields_[0]);
+	QWidget::setTabOrder(list_, menuButton_);
+	QWidget::setTabOrder(menuButton_, fields_[0]);
 	QWidget::setTabOrder(fields_[0], fields_[1]);
 	QWidget::setTabOrder(fields_[1], browse_);
 	QWidget::setTabOrder(browse_, fields_[2]);
 	QWidget::setTabOrder(fields_[2], link_);
-	QWidget::setTabOrder(link_, clear_);
-	QWidget::setTabOrder(clear_, fields_[3]);
-	QWidget::setTabOrder(fields_[3], filenames_);
+	QWidget::setTabOrder(link_, fields_[3]);
 }
 
 int PresetInspector::currentRow() const
@@ -280,6 +350,8 @@ void PresetInspector::selectPreset(int row, int field)
 						 QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
 	list_->scrollTo(model_->index(row, 0));
 	currentField_ = qBound(0, field, 3);
+	if (field >= 2)
+		expandOptions();
 	refreshFields();
 	setFocusProxy(fields_[currentField_]);
 }
@@ -287,6 +359,8 @@ void PresetInspector::focusField(int field)
 {
 	currentField_ = qBound(0, field, 3);
 	if (currentRow() >= 0) {
+		if (currentField_ >= 2)
+			expandOptions();
 		fields_[currentField_]->setFocus(Qt::OtherFocusReason);
 		scroll_->ensureWidgetVisible(fields_[currentField_]);
 	}
@@ -313,12 +387,6 @@ void PresetInspector::refreshFields()
 	details_->setCurrentIndex(selected ? 0 : 1);
 	emptyHint_->setText(rowCount() ? tr("Select a preset to edit its settings.")
 				       : tr("Add a preset to configure its recording folder."));
-	auto *destination = selected ? sections_[3] : emptyLayout_;
-	if (destination->indexOf(filenameOptions_) < 0) {
-		destination->addWidget(filenameOptions_);
-		filenameOptions_->show();
-		updateTabOrder();
-	}
 	for (int column = 0; column < 4; ++column) {
 		const QSignalBlocker block(fields_[column]);
 		const auto text = selected && item(row, column) ? item(row, column)->text() : QString();
@@ -332,10 +400,13 @@ void PresetInspector::refreshFields()
 		if (column != 3)
 			fields_[column]->setToolTip(text);
 	}
-	heading_->setText(
-		selected ? tr("Editing: %1").arg(fields_[0]->text().isEmpty() ? tr("New preset") : fields_[0]->text())
-			 : QString());
-	clear_->setEnabled(selected && !fields_[2]->text().isEmpty());
+	heading_->setText(selected ? (fields_[0]->text().isEmpty() ? tr("New preset") : fields_[0]->text())
+				   : QString());
+	updateMenuButton();
+	if (activeById_)
+		setActivePresetId(activeId_);
+	else
+		setActiveFolder(activeFolder_);
 	browse_->setEnabled(selected);
 	// The host owns Link availability because platform/sandbox capabilities differ.
 	if (!selected)
@@ -377,8 +448,8 @@ void PresetInspector::refreshValidation()
 }
 bool PresetInspector::eventFilter(QObject *object, QEvent *event)
 {
-	if (event->type() == QEvent::FocusIn && object == filenames_ && scroll_->widget()->isAncestorOf(filenames_))
-		scroll_->ensureWidgetVisible(filenames_, 0, 12);
+	if (object == list_->viewport() && event->type() == QEvent::Resize)
+		updateMenuButton();
 	if (event->type() == QEvent::FocusIn)
 		for (int column = 0; column < 4; ++column)
 			if (object == fields_[column]) {
@@ -402,4 +473,130 @@ void PresetInspector::restoreSplitter(const QByteArray &state)
 {
 	if (!state.isEmpty())
 		splitter_->restoreState(state);
+}
+
+void PresetInspector::expandOptions()
+{
+	options_->show();
+}
+void PresetInspector::updateMenuButton()
+{
+	const auto rect = list_->visualRect(list_->currentIndex());
+	menuButton_->setVisible(currentRow() >= 0 && rect.intersects(list_->viewport()->rect()));
+	menuButton_->move(rect.right() - 27, rect.center().y() - 12);
+}
+void PresetInspector::setActiveFolder(const QString &folder)
+{
+	activeById_ = false;
+	activeFolder_ = folder;
+	const auto key = folderKey(folder);
+	int matches = 0;
+	for (int row = 0; row < rowCount(); ++row)
+		if (!key.isEmpty() && item(row, 1) && folderKey(item(row, 1)->text()) == key)
+			++matches;
+	{
+		const QSignalBlocker blocker(model_);
+		for (int row = 0; row < rowCount(); ++row)
+			if (auto *name = item(row, 0)) {
+				const bool active = matches == 1 && item(row, 1) &&
+						    folderKey(item(row, 1)->text()) == key;
+				name->setData(active, ActiveRole);
+				name->setData(name->text() + (active ? tr(", Active") : QString()),
+					      Qt::AccessibleTextRole);
+			}
+	}
+	list_->viewport()->update();
+}
+
+void PresetInspector::appendEditorWidget(QWidget *widget)
+{
+	form_->insertWidget(form_->count() - 1, widget);
+}
+int PresetInspector::contentMinimumWidth() const
+{
+	auto *group = findChild<QFrame *>("presetWorkspacePanel");
+	const auto frameMargins = group->contentsMargins();
+	const auto groupMargins = group->layout()->contentsMargins();
+	const auto rightMargins = right_->contentsMargins();
+	const int sidebarWidth = qMax(sidebar_->parentWidget()->minimumWidth(), splitter_->sizes().value(0));
+	int width = qMax(details_->minimumWidth(),
+			 details_->currentWidget() == scroll_ ? form_->minimumSize().width() : 0) +
+		    sidebarWidth + splitter_->handleWidth() + frameMargins.left() + frameMargins.right() +
+		    groupMargins.left() + groupMargins.right() + rightMargins.left() + rightMargins.right();
+	for (int i = 0; i < outer_->count(); ++i) {
+		auto *item = outer_->itemAt(i);
+		if (!item->isEmpty() && item->widget() != group)
+			width = qMax(width, item->minimumSize().width());
+	}
+	return width + outer_->contentsMargins().left() + outer_->contentsMargins().right();
+}
+int PresetInspector::contentMinimumHeight(int width) const
+{
+	auto *group = findChild<QFrame *>("presetWorkspacePanel");
+	const auto frameMargins = group->contentsMargins();
+	const auto groupMargins = group->layout()->contentsMargins();
+	const auto rightMargins = right_->contentsMargins();
+	const int sidebarWidth = qMax(sidebar_->parentWidget()->minimumWidth(), splitter_->sizes().value(0));
+	const int editorWidth = qMax(1, width - frameMargins.left() - frameMargins.right() - groupMargins.left() -
+						groupMargins.right() - sidebarWidth - splitter_->handleWidth() -
+						rightMargins.left() - rightMargins.right());
+	int editorHeight = details_->currentWidget() == scroll_
+				   ? qMax(form_->minimumSize().height(), form_->totalHeightForWidth(editorWidth)) + 4
+				   : details_->currentWidget()->minimumSizeHint().height();
+	editorHeight += rightMargins.top() + rightMargins.bottom();
+	const int groupHeight = qMax(editorHeight, sidebar_->minimumSize().height()) + frameMargins.top() +
+				frameMargins.bottom() + groupMargins.top() + groupMargins.bottom();
+	int height = outer_->contentsMargins().top() + outer_->contentsMargins().bottom();
+	int visible = 0;
+	for (int i = 0; i < outer_->count(); ++i) {
+		auto *item = outer_->itemAt(i);
+		if (item->isEmpty())
+			continue;
+		if (visible++)
+			height += outer_->spacing();
+		height += item->widget() == group ? groupHeight
+						  : qMax(item->minimumSize().height(),
+							 item->hasHeightForWidth() ? item->heightForWidth(width) : 0);
+	}
+	return height;
+}
+void PresetInspector::setGlobalWidget(QWidget *widget)
+{
+	outer_->insertWidget(1, widget);
+}
+
+void PresetInspector::setActivePresetId(const QString &id)
+{
+	activeById_ = true;
+	activeId_ = id;
+	{
+		const QSignalBlocker blocker(model_);
+		for (int row = 0; row < rowCount(); ++row) {
+			auto *name = item(row, 0);
+			if (!name)
+				continue;
+			const bool inUse = !id.isEmpty() && item(row, 4) && item(row, 4)->text() == id;
+			name->setData(inUse, ActiveRole);
+			name->setData(name->text() + (inUse ? tr(", Active") : QString()), Qt::AccessibleTextRole);
+		}
+	}
+	list_->viewport()->update();
+}
+
+void PresetInspector::updateLabelWidths()
+{
+	int width = 0;
+	for (auto *label : labels_)
+		if (label)
+			width = qMax(width, fontMetrics().horizontalAdvance(QString(label->text()).remove('&')));
+	labelWidth_ = width + 16;
+	for (auto *label : labels_)
+		if (label)
+			label->setMinimumWidth(labelWidth_);
+}
+void PresetInspector::changeEvent(QEvent *event)
+{
+	QWidget::changeEvent(event);
+	if (event->type() == QEvent::FontChange)
+		updateLabelWidths();
 }

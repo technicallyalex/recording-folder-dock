@@ -15,15 +15,22 @@
 #include <QPalette>
 #include <QPixmap>
 #include <QPushButton>
+#include <QToolButton>
 #include <QSettings>
 #include <QLabel>
 #include "preset-inspector.hpp"
+#include "preset-dialog.hpp"
 #include <QListView>
 #include <QComboBox>
+#include <QTabWidget>
+#include <QRadioButton>
+#include "filename-workspace.hpp"
 #include <QAbstractItemView>
 #include <QTemporaryDir>
 #include <QToolTip>
 #include <QKeyEvent>
+#include <QEnterEvent>
+#include <QPainter>
 #include <QFocusEvent>
 #include <QSplitter>
 #include <QScrollArea>
@@ -35,6 +42,10 @@ config_t *profile = nullptr;
 }
 
 extern "C" {
+char *obs_frontend_get_current_profile_path(void)
+{
+	return bstrdup(QString("fixture-profile-%1").arg(reinterpret_cast<quintptr>(profile)).toUtf8().constData());
+}
 config_t *obs_frontend_get_profile_config(void)
 {
 	return profile;
@@ -70,6 +81,9 @@ void obs_frontend_remove_event_callback(obs_frontend_event_cb, void *) {}
 int main(int argc, char **argv)
 {
 	QApplication app(argc, argv);
+	PresetDialog::screenArea = [](const QWidget *) {
+		return QRect(0, 0, 1920, 1080);
+	};
 	if (argc != 2) {
 		std::fprintf(stderr, "Usage: folder-dock-screenshots OUTPUT_DIRECTORY\n");
 		return 1;
@@ -175,6 +189,7 @@ int main(int argc, char **argv)
 	{
 		QSettings settings(settingsFile, QSettings::IniFormat);
 		settings.setValue("autoStop", true);
+		settings.setValue("dockCompact", qEnvironmentVariableIsSet("RFD_CAPTURE_COMPACT"));
 		settings.setValue("recentPaths", QStringList{current, QDir(sampleRoot).filePath("Test 2"),
 							     QDir(sampleRoot).filePath("Highlights")});
 		settings.beginWriteArray("presets", 3);
@@ -210,21 +225,56 @@ int main(int argc, char **argv)
 				QApplication::processEvents();
 			ok = widget->grab().save(output.filePath(name + ".png")) && ok;
 		};
+		dock.resize(dock.minimumWidth(), dock.minimumHeight());
+		QApplication::processEvents();
 		capture(&dock, "dock-overview");
+		if (!dock.property("rfdCompactDock").toBool()) {
+			dock.resize(900, dock.minimumHeight());
+			capture(&dock, "dock-wide");
+			dock.resize(dock.minimumWidth(), dock.minimumHeight());
+			capture(&dock, "dock-narrow");
+		}
+		// Production controls, isolated synthetic pointer states; never click output actions.
+		const int stateWidth = dock.width();
+		QPixmap states(stateWidth * 3, 1000);
+		states.fill(dock.palette().color(QPalette::Window));
+		QPainter statePainter(&states);
+		statePainter.setPen(dock.palette().color(QPalette::WindowText));
+		for (int column = 0; column < 3; ++column)
+			statePainter.drawText(QRect(column * stateWidth, 0, stateWidth - 10, 24), Qt::AlignCenter,
+					      QStringList{"Normal", "Hover", "Pressed"}[column]);
+		int stateY = 28;
+		for (const auto &name :
+		     {"chooseFolder", "openFolder", "editPresets", "presets", "recents", "autoGamePreset",
+		      "keepRecording", "automaticFolderChange", "autoResumeRecording", "aboutUpdatesButton"}) {
+			auto *control = dock.findChild<QPushButton *>(name);
+			const bool enabled = control->isEnabled();
+			control->setEnabled(true);
+			control->clearFocus();
+			for (int column = 0; column < 3; ++column) {
+				control->setAttribute(Qt::WA_UnderMouse, column != 0);
+				QEnterEvent enter(QPointF(5, 5), QPointF(5, 5),
+						  QPointF(control->mapToGlobal(QPoint(5, 5))));
+				QEvent leave(QEvent::Leave);
+				QApplication::sendEvent(control, column ? static_cast<QEvent *>(&enter) : &leave);
+				control->setDown(column == 2);
+				statePainter.drawPixmap(column * stateWidth + 5, stateY, control->grab());
+			}
+			control->setDown(false);
+			control->setAttribute(Qt::WA_UnderMouse, false);
+			QEvent leave(QEvent::Leave);
+			QApplication::sendEvent(control, &leave);
+			control->setEnabled(enabled);
+			stateY += control->height() + 12;
+		}
+		statePainter.end();
+		ok = states.copy(0, 0, states.width(), qMin(states.height(), stateY))
+			     .save(output.filePath("dock-interaction-states.png")) &&
+		     ok;
+
 		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
 		auto *about = static_cast<AboutUpdates *>(dock.findChild<QDialog *>("aboutUpdates"));
 		capture(about, "about");
-		auto *appearanceChoice = about->findChild<QComboBox *>("appearanceChoice");
-		appearanceChoice->setCurrentIndex(2);
-		appearanceChoice->showPopup();
-		capture(appearanceChoice->view(), "appearance-light-options");
-		appearanceChoice->hidePopup();
-		capture(about, "about-light");
-		appearanceChoice->setCurrentIndex(1);
-		appearanceChoice->showPopup();
-		capture(appearanceChoice->view(), "appearance-dark-options");
-		appearanceChoice->hidePopup();
-		appearanceChoice->setCurrentIndex(0);
 		QJsonObject asset{
 			{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
 			{"browser_download_url",
@@ -285,8 +335,52 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		if (!editor)
 			return 1;
-		editor->resize(960, 420);
+		editor->findChild<PresetInspector *>("presetInspector")->expandOptions();
+		auto *fixture = editor->findChild<PresetInspector *>("presetInspector");
+		fixture->setItem(0, 5, new QStandardItem("game"));
+		fixture->setItem(0, 7, new QStandardItem("custom"));
+		fixture->setItem(0, 8, new QStandardItem("{game} - Highlight - %CCYY-%MM-%DD %hh-%mm-%ss"));
+
+		// Displayed paths are samples; drive the badge fixture without touching real folders.
+		editor->findChild<QTimer *>("activePresetPoll")->stop();
+		editor->findChild<PresetInspector *>("presetInspector")->setActiveFolder(current);
+		editor->resize(1040, 660);
 		capture(editor, "presets");
+		auto *disclosure = editor->findChild<QToolButton *>("unmatchedDisclosure");
+		disclosure->click();
+		capture(editor, "presets-collapsed");
+		disclosure->click();
+		capture(editor, "presets-expanded");
+		editor->resize(editor->minimumSize());
+		capture(editor, "presets-minimum");
+
+		auto *unmatchedRecording = editor->findChild<QComboBox *>("unmatchedRecordingRule");
+		auto *unmatchedReplay = editor->findChild<QComboBox *>("unmatchedReplayRule");
+		auto *unmatchedFolderSource = editor->findChild<QComboBox *>("unmatchedFolderSource");
+		unmatchedFolderSource->setCurrentIndex(unmatchedFolderSource->findData("custom"));
+		editor->findChild<QLineEdit *>("unmatchedFolderPath")->setText("D:/Game Capture/Other games");
+		unmatchedRecording->setCurrentIndex(unmatchedRecording->findData("auto"));
+		unmatchedReplay->setCurrentIndex(unmatchedReplay->findData("custom"));
+		editor->findChild<QLineEdit *>("unmatchedReplayPattern")->setText("Highlights_%CCYY-%MM-%DD_{counter}");
+		capture(editor, "without-preset-options");
+		unmatchedFolderSource->setCurrentIndex(unmatchedFolderSource->findData("current"));
+		unmatchedRecording->setCurrentIndex(unmatchedRecording->findData("obs"));
+		unmatchedReplay->setCurrentIndex(unmatchedReplay->findData("obs"));
+
+		const auto savedLabel = fixture->item(0, 3)->text();
+		const auto linkedGame = fixture->item(0, 2)->text();
+		fixture->item(0, 2)->setText({});
+		fixture->item(0, 3)->setText({});
+		fixture->setItem(0, 5, new QStandardItem("auto"));
+		fixture->setItem(0, 7, new QStandardItem("auto"));
+		editor->findChild<FilenameWorkspace *>("filenameSettingsPanel")
+			->setDetectedExecutable("DetectedGame.exe");
+		capture(editor, "preset-auto-naming");
+		fixture->item(0, 2)->setText(linkedGame);
+		fixture->item(0, 3)->setText(savedLabel);
+		fixture->setItem(0, 5, new QStandardItem("game"));
+		fixture->setItem(0, 7, new QStandardItem("custom"));
+
 		auto *longExample = editor->findChild<PresetInspector *>("presetInspector");
 		const auto savedPath = longExample->item(0, 1)->text();
 		const auto savedGame = longExample->item(0, 2)->text();
@@ -296,9 +390,9 @@ int main(int argc, char **argv)
 		longExample->item(0, 1)->setText(savedPath);
 		longExample->item(0, 2)->setText(savedGame);
 
-		editor->resize(960, 650);
+		editor->resize(1040, 850);
 		capture(editor, "presets-tall");
-		editor->resize(720, 420);
+		editor->resize(760, 620);
 		capture(editor, "presets-narrow");
 		auto *compactInspector = editor->findChild<PresetInspector *>("presetInspector");
 		auto *splitter = compactInspector->findChild<QSplitter *>("presetSplitter");
@@ -306,13 +400,11 @@ int main(int argc, char **argv)
 		splitter->setSizes({310, 360});
 		for (int pass = 0; pass < 3; ++pass)
 			QApplication::processEvents();
-		compactInspector->filenameButton()->setFocus();
-		QFocusEvent focusOptions(QEvent::FocusIn, Qt::TabFocusReason);
-		QApplication::sendEvent(compactInspector->filenameButton(), &focusOptions);
+		compactInspector->focusField(3);
 		capture(editor, "presets-compact-filename-focus");
 		splitter->restoreState(oldSplitter);
 
-		editor->resize(960, 420);
+		editor->resize(1040, 660);
 
 		auto *presetCells = editor->findChild<PresetInspector *>("presetInspector");
 		presetCells->selectPreset(0, 3);
@@ -321,12 +413,8 @@ int main(int argc, char **argv)
 		presetCells->fieldEditor(3)->selectAll();
 		capture(editor, "preset-cell-editing");
 
-		editor->findChild<QPushButton *>("filenameSettings")->click();
-		auto *filenameEditor = editor->findChild<QDialog *>("filenameEditor");
-		filenameEditor->findChild<QPushButton *>("filenamePresetToggle")->setChecked(true);
-		capture(filenameEditor, "recording-filenames");
-		filenameEditor->reject();
-		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		capture(editor, "recording-filenames");
+
 		editor->findChild<QPushButton *>("linkRunningGame")->click();
 		auto *gamePicker = editor->findChild<QDialog *>("runningGamePicker");
 		if (!gamePicker)
@@ -340,7 +428,7 @@ int main(int argc, char **argv)
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		auto *table = editor->findChild<PresetInspector *>("presetInspector");
 		table->item(2, 1)->setText("Tutorials");
-		editor->findChild<QPushButton *>("usePreset")->click();
+		editor->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
 		capture(editor, "preset-validation");
 		table->setRowCount(25);
 		for (int row = 3; row < 25; ++row) {
@@ -349,7 +437,7 @@ int main(int argc, char **argv)
 		}
 		table->selectPreset(2);
 		capture(editor, "presets-scrolling");
-		editor->reject();
+		editor->done(QDialog::Rejected);
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		config_set_string(profile, "SimpleOutput", "FilePath", temp.filePath("offline").toUtf8().constData());
 		dock.refresh();

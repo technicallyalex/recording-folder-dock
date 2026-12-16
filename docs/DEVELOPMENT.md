@@ -1,84 +1,86 @@
 # Development
 
-Builds require CMake 3.28+, a C++17 compiler, OBS frontend development files, and Qt 6 Widgets. The adjacent `rfd-filesystem-helper` executable uses Qt Core (plus Qt Gui for Windows application icons) and must be packaged with the module. The Windows script downloads pinned OBS and Qt dependencies automatically.
+Build with CMake 3.28+, a C++17 compiler, OBS/libobs frontend development files, and Qt 6 Core, Widgets and Network. Package `rfd-filesystem-helper` beside the plugin and its `data` folder. The helper also uses Qt Gui on Windows for application icons.
 
-Packages use OBS 33's plugin layout. Windows builds with the pinned SDK; native Linux uses the OBS PPA's available development files. No new frontend API is required, but the installation layout requires OBS 33+. Use v1.4.0 with OBS 31.1–32.
+Packages require **OBS 33+ at runtime** and use its plugin layout. Build SDKs are separate: Windows pins OBS 31.1.1 in [buildspec.json](../buildspec.json); native CI uses the OBS PPA's available SDK. Older SDK inputs do not make these packages suitable for older OBS installations.
 
-## Windows
+## Build
 
-Install Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK, and CMake tools.
+### Windows
+
+Install Visual Studio 2022 Build Tools with **Desktop development with C++**, a Windows SDK and CMake tools. The script downloads hash-pinned OBS/Qt dependencies:
 
 ```powershell
 .\scripts\build-windows.ps1 -Test
 ```
 
-## Linux
+### Native Linux
 
-On Ubuntu 24.04 with the OBS Project PPA configured:
+CI uses Ubuntu 24.04 with the OBS Project PPA configured:
 
 ```sh
 sudo apt install cmake ninja-build g++ pkg-config python3 obs-studio qt6-base-dev libsimde-dev
 bash scripts/build-linux.sh
 ```
 
-For other distributions, install their OBS and Qt development packages. The OBS PPA includes its own headers; do not mix it with Ubuntu's separate `libobs-dev` package.
+The PPA supplies its development files; do not mix it with Ubuntu's separate `libobs-dev`. Other distributions need matching OBS/Qt development packages. Check the installed OBS version before a live test: a build SDK may be older than the required runtime. v1.12 was runtime-tested on OBS 33.0.3 / Ubuntu 26.04.
 
-## Flatpak
+Headless builders need `xvfb` and `xauth`. Use `xvfb-run -a bash scripts/build-linux.sh`: the replay formatter test initializes libobs and needs a display even with Qt's minimal platform.
 
-Install Flatpak, flatpak-builder, Python 3, and Git. Commit source changes before building; the script archives one resolved `HEAD` revision and uses the OBS Flatpak's matching SDK. It rejects uncommitted source/build inputs so the package version and archived source agree. The default OBS branch is stable.
+### Flatpak
+
+Install Flatpak, flatpak-builder, Python 3 and Git. Commit source/build changes first; the script archives one resolved `HEAD` and rejects uncommitted build inputs:
 
 ```sh
 bash scripts/build-flatpak.sh
 ```
 
-Flatpak staging uses a unique versioned working directory on every run; source archives never overlay old files. Build metadata records the resolved OBS application, runtime and SDK refs and OSTree commits, plus SDK compiler and build-tool versions. Set `RFD_FLATPAK_OBS_REF` (full application ref), `RFD_FLATPAK_OBS_COMMIT`, `RFD_FLATPAK_RUNTIME_COMMIT`, and `RFD_FLATPAK_SDK_COMMIT` to request retained historical inputs (the extension branch follows the selected OBS branch); the remote must still supply those commits. The generated manifest pins the resolved OBS application and SDK commits. The recorded runtime commit describes the installed runtime; it is not an independent manifest runtime lock because the extension builds against OBS.
+It uses the installed OBS Flatpak's matching SDK and defaults to stable. Headless builders need `xvfb`, `xauth` and the `xvfb-run -a` prefix. The generated manifest grants X11/shared IPC access only during tests.
 
-Packages are written to `dist/`. Each version has its own output; scripts refuse to overwrite an existing package. Builds do not install the plugin into OBS.
+For retained inputs, set `RFD_FLATPAK_OBS_REF` to a full application ref and optionally set `RFD_FLATPAK_OBS_COMMIT`, `RFD_FLATPAK_RUNTIME_COMMIT` and `RFD_FLATPAK_SDK_COMMIT`. The remote must still supply those commits. The extension branch follows OBS; its manifest pins the resolved OBS application and SDK commits. The recorded runtime commit is evidence, not an independent runtime lock.
 
-## Formatting
+Scripts write versioned packages to `dist/` and refuse existing package outputs. Preserve previous candidates under distinct names before rebuilding the same version. Builds do not install into OBS.
 
-Install the pinned formatter with `python -m pip install clang-format==19.1.5`, then run `python scripts/check-format.py`. Add `--fix` to format in place. The CI gate uses the same version and OBS `.clang-format`; it checks only first-party C/C++ files beneath `src`, `tests` and `scripts`, excluding dependencies and Lookout.
+## Checks and screenshots
 
-## Tests and manual checks
+```sh
+python -m pip install clang-format==19.1.5
+python scripts/check-format.py
+python -m unittest discover -s tests -p 'test_*.py'
+```
 
-CI builds and tests Windows, Ubuntu 24.04 with the OBS PPA, and the OBS Flatpak runtime. Tests use real Qt widgets and OBS configuration I/O with controlled frontend callbacks. They cover output-mode selection, recording stop/resume sequencing and preservation of replay state, profile changes, failed-save recovery, preferences, preset folder creation, history, and folder availability.
+The formatter accepts `--fix` and checks first-party C/C++ under `src`, `tests` and `scripts`, excluding dependencies and Lookout.
 
-Before releasing, check the plugin inside OBS: dock layout and restart, native folder selection/cancellation, actual recording and replay destinations, unavailable folders, and clean shutdown. Linux desktop checks include X11/Wayland and Flatpak folder permissions. Automated checks do not establish compatibility with every Linux distribution.
+Build scripts run five native suites: filename templates, atomic settings, localization, filesystem probes and dock behavior. They use real Qt widgets/libobs configuration with controlled frontend callbacks. Windows installer fixtures cover migration, portable/repeat installs and rejection guards. Linux fixtures use temporary XDG paths and mocked dependencies. Flatpak checks installed module/helper/locale paths before bundling.
 
-## Interface verification
+Run `scripts/build-windows.ps1 -Test -Screenshots` for sample-data widget captures in `media/`; OBS settings are untouched. Options include `RFD_SCREENSHOT_LIGHT=1`, `QT_SCALE_FACTOR=1.5` or `2`, `RFD_CAPTURE_WIDTH=250`, and `RFD_CAPTURE_FONT_SIZE=15`. Review the PNGs: a fixture theme is not proof of live OBS appearance.
 
-The dock uses one project-authored outline icon family in `src/dock-icons.hpp`. Icons inherit the application palette; availability also uses shape and accessible text. Labels remain visible, and auto-stop remains a text toggle. Failure messages can be dismissed; they are not routine success notifications.
+Before release, check picker cancellation, real output destinations, folder recovery, shutdown, keyboard focus, long paths, narrow docks, large fonts and OBS themes. Distinguish mocked tests from live footage, accessibility-tool, Wayland and hardware-encoder coverage. Replay-active recording tests must allow for the next keyframe, wait for media beyond codec headers, and decode finalized files.
 
-The native suite checks notice visibility/dismissal, initial pending availability, and field-specific preset validation. These checks do not establish screen-reader announcement quality. Before release, verify keyboard focus, screen-reader error announcements, narrow docks, long paths, 100/150/200% DPI, light/dark/high-contrast OBS themes, and the native Windows/Linux folder pickers. Preset validation must focus the first invalid field without saving partial edits.
+## Runtime contracts
 
-## Game detection
+- **Folder safety.** Probes, recovery, preflight and Windows icon decoding run in a helper with a four-second deadline. Failed routine probes back off to at most one per 32 seconds. Persisted volume identity prevents recreating folders on the wrong drive. Missing unbound legacy presets require explicit selection; Choose folder can rebind a moved destination.
+- **Recording handoffs.** `recordingBehavior` stores Keep/Stop/Continue as 0/1/2, with compatibility flags. Keep's transient queue is latest-wins and drains after finalization with fresh preflight/profile/output checks. A profile change, new recording or deletion of its preset prevents a stale switch. Continue starts only after this operation stopped recording and successfully changed folders. Replay is never started or stopped.
+- **Detection.** A worker scans at most every two seconds and requires stable observations. Windows prefers foreground executables; Linux reads `/proc`, including best-effort Wine/Proton identification. Ambiguity retains the destination. Picker filtering excludes system helpers without restricting background matching. Flatpak host inspection is disabled. Only configured executable names persist; scans/icons are transient. See [game-detection.cpp](../src/game-detection.cpp).
+- **Filename rules.** `filenameConfig` schema 2 stores stable IDs and independent `obs`, `game`, `auto`, `custom` rules for each output. `patternForContext` resolves labels, links and fresh detection. Metadata is escaped literally; OBS expands its 28 native tokens. Recording temporarily supplies the format during `RECORDING_STARTING`, restoring it with ownership checks. Replay's synchronous `saving` hook uses a mutex-protected snapshot, never QWidget/frontend configuration from the encoder thread. Collision checks protect replay names; atomic counters are shared across outputs and may have gaps. See [recording-filenames.cpp](../src/recording-filenames.cpp) and [replay-filenames.cpp](../src/replay-filenames.cpp).
+- **Without a preset.** Rules apply only outside preset folders. Folder sources are current/OBS/custom. Remembered OBS bases and last plugin-written paths are separate maps keyed by profile/output; plugin switches never replace the base. First adoption cannot infer a historical pre-plugin path. Auto routes stable unlinked matches through the same safeguards; Current makes no folder change.
+- **Migration.** Legacy templates/inheritance flatten into independent custom rules; disabled naming stays OBS naming. Executable fallback maps to Auto for both unmatched outputs. Folder mode revision 2 separates current from OBS; older `obs` values migrate to current to preserve behavior. `filenameMode` and `presetOnlyFilenames` are compatibility state, not another global override system.
+- **Editor and display.** Preset/unmatched drafts save atomically. Save changes stays open; Use [preset name] and close and double-click share validation/activation, with double-click staying open. `unmatchedExpanded` saves independently of drafts; collapse does not disable rules. Content-derived minimum sizes refit after layout/font changes, bounded by the work area. `dockCompact` applies across the dock and follows OBS's palette; there is no separate theme setting.
 
-Windows enumerates executable names with Tool Help and prioritizes the foreground PID. Native Linux reads executable names from `/proc`; Wine/Proton argv[0] can identify `.exe` names. Flatpak host detection is deliberately disabled rather than escaping the sandbox. Process lists and icon paths are transient; only explicitly configured executable names are persisted. The picker scan runs off the UI thread. Windows picker candidates need visible, titled, non-tool windows and exclude Windows-directory executables and system helpers. Native Linux filters other users and common system helpers; hidden games can be linked by filename. Picker filtering does not restrict background matching. Windows application icons load through the bounded helper; Linux uses the platform theme, with a neutral controller fallback. Folder action buttons use short labels in narrow docks while keeping their full accessible names.
-
-A private worker scans at most once every two seconds when enabled. A stable match is required before selection. Matching is exact (case-insensitive on Windows). Ambiguous matches do not choose arbitrarily. The normal preset path/volume/write checks are reused. Auto-stop applies to game changes as well as manual folder changes: when disabled, a game change waits until recording stops; when enabled, it stops an active recording before switching. Auto-resume starts a new recording only when this change stopped an active recording and the switch succeeded; idle changes never start recording. Canceling a folder picker leaves recording stopped. Replay remains running during folder changes, preserving unsaved footage; future replays save to the new folder without a replay restart. Game mappings and the opt-in setting are saved atomically with existing preferences. Tests inject process snapshots and a clock; real game/Proton/foreground behavior still needs desktop QA.
-
-## Reliability checks
-
-Folder probes, recovery and destination validation run in an adjacent helper process with a four-second deadline. All destinations use bounded polling; failed probes back off to at most one check every 32 seconds. The helper isolates potentially blocked native filesystem calls from the OBS process; shutdown must not wait indefinitely for a stalled filesystem probe.
-
-Preset volume identity is stored in the settings file. Linux uses a filesystem UUID when available, otherwise the device and mount root. Legacy presets acquire this binding when observed on an available folder. A missing unbound preset must be explicitly selected once; automatic recovery will not guess which drive it belongs to. Use Choose folder to explicitly rebind a moved destination.
-
-Recording stop/resume deadlines use an injected monotonic clock in tests. The UI tests run synchronous folder probes except for a separate background-probe integration check. Timing tests advance the clock instead of sleeping through production timeouts. OBS's log records recovery failures and recording stop/resume failures. Folder changes do not stop or restart replay.
-
-## Screenshots
-
-Run `scripts/build-windows.ps1 -Test -Screenshots` to capture the real plugin widgets with sample data in a standalone Qt harness. Captures include the compact dock, failure message and preset-validation state. PNGs are written to `media/`; OBS settings are untouched. The harness uses a demonstration theme; OBS supplies the production theme. Set `RFD_SCREENSHOT_LIGHT=1` for light fixtures or `QT_SCALE_FACTOR=1.5` / `2` for scaling checks. Set `RFD_CAPTURE_WIDTH=250` to exercise the narrowest supported dock. Set `RFD_CAPTURE_FONT_SIZE=15` for larger-text fixtures; preset captures cover the list/inspector layout, long paths and field validation.
+Tests inject a monotonic clock for handoff deadlines. Most widget tests use synchronous probes; separate integration checks cover the background helper. Live detection and encoded-media continuity need separate evidence.
 
 ## Release
 
-Use the exact release tag to recover a published package's source. A source tag alone does not reproduce its binary: host tools, native packages and stable Flatpak refs can change. Native `BUILD-INFO.txt` records the installed package inventory, compiler/build-tool versions, OBS/Qt versions and shared libraries; Flatpak sidecar artifacts record resolved refs/commits and the generated manifest. These are build evidence, not a complete distribution snapshot lock or a guarantee of byte-identical output. Windows dependency archives are hash-pinned, but its compiler and Windows SDK environment also affect output. Bump `buildspec.json` in the reviewed main history, merge, then push the matching `vX.Y.Z` tag. Before tagging, write reviewed notes in `.github/release-notes/vX.Y.Z.md`, comparing changes with the previous published release. Do not replace published tags or assets. The Release workflow validates the version, runs platform builds and release-tool tests, and publishes the three separate packages with SHA-256 checksums. Existing release assets are never replaced. If publication fails, a draft may remain for inspection.
+1. Set the reviewed version in `buildspec.json`. Write `.github/release-notes/vX.Y.Z.md` relative to the previous published release.
+2. Review and merge the candidate. Preserve prior packages, tags and assets.
+3. Push `vX.Y.Z` **only when ready to publish**. The [workflow](../.github/workflows/release.yml) validates the tag, builds/tests platforms, stages three separate packages/checksums, and publishes automatically. It refuses existing releases; failed publication may leave a draft.
 
-Run `python -m unittest discover -s tests -p 'test_*.py'` to test release staging locally.
+Stage without publishing using `python scripts/prepare-release.py <artifact-directory> <new-output-directory>`.
 
-The packaged Windows installer test also covers migration backups, portable installs, repeat installs, and version guards in isolated folders. Linux installer fixtures run on Linux with temporary XDG paths and mocked OBS/dependency commands. Flatpak builds check the installed module, filesystem helper and locale paths before bundling.
+Source tags identify code, not byte-identical builds. Native `BUILD-INFO.txt` records packages, tools, OBS/Qt and shared libraries. Flatpak sidecars record refs/commits and the generated manifest. Windows archives are hash-pinned, but compiler/SDK inputs still matter. These are not full distribution snapshot locks.
 
-OBS 33 paths were checked against the [migration guide](https://obsproject.com/kb/legacy-plugin-developer-info) and the [platform loader implementations](https://github.com/obsproject/obs-studio/tree/33.0.0/frontend/plugin-manager). Native system installs use `lib/obs-modules/plugins` and `share/obs/obs-modules/plugins`; Flatpak extensions use `lib/obs-modules/plugins` and `share/obs-modules/plugins`. Native per-user installs use `$XDG_DATA_HOME/obs-studio/plugins/<name>/<name>.so` with adjacent `data`. Do not use the old general Plugins Guide's folder structure for these packages.
+Installation paths follow the [OBS migration guide](https://obsproject.com/kb/legacy-plugin-developer-info) and [Linux/Flatpak loaders](https://github.com/obsproject/obs-studio/tree/33.0.0/frontend/plugin-manager). Native system installs use `lib/obs-modules/plugins` and `share/obs/obs-modules/plugins`; Flatpak uses `lib/obs-modules/plugins` and `share/obs-modules/plugins`. Per-user native installs use `$XDG_DATA_HOME/obs-studio/plugins/<name>/<name>.so` with adjacent `data`.
 
 Based on the [OBS plugin template](https://github.com/obsproject/obs-plugintemplate). Licensed under [GPL-2.0-or-later](../LICENSE).
 
-[Back to the README](../README.md) · [Installation](INSTALLATION.md)
+[README](../README.md) · [Installation](INSTALLATION.md) · [Localization](../data/locale/README.md)

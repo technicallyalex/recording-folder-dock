@@ -10,12 +10,21 @@
 #include <memory>
 #include <functional>
 #include <QHash>
+#include <QVariantMap>
 #include <QThreadPool>
 #include "folder-health.hpp"
+#include "filename-prefix.hpp"
+#include "filename-templates.hpp"
+#include "replay-filenames.hpp"
+#include <atomic>
 #include "filesystem-probe.hpp"
 #include "game-detection.hpp"
 
+class QHBoxLayout;
+class QBoxLayout;
+class QButtonGroup;
 class QMenu;
+class PresetInspector;
 class QDialog;
 
 class QFileDialog;
@@ -34,19 +43,50 @@ public:
 	bool applyFolder(const QString &folder, QString &error);
 	void refresh();
 
+protected:
+	void changeEvent(QEvent *event) override;
+	void resizeEvent(QResizeEvent *event) override;
+
+private:
+	enum class RecordingMode { Keep = 0, Stop = 1, Continue = 2 };
+	RecordingMode recordingMode_ = RecordingMode::Keep;
+	QPushButton *keepRecording_ = nullptr;
+	QPushButton *aboutAction_ = nullptr;
+	QButtonGroup *recordingChoices_ = nullptr;
+	QHBoxLayout *presetRow_ = nullptr;
+	QWidget *dockContent_ = nullptr;
+	QLabel *recordingScope_ = nullptr;
+	bool compactMode_ = false;
+	void applyDisplayMode(bool compact);
+	void updateDockLayout();
+	QBoxLayout *folderRow_ = nullptr, *recordingRow_ = nullptr;
+	bool updatingDockLayout_ = false;
+	QString queuedFolder_, queuedIdentity_;
+	bool queuedCreate_ = false, selectionCreate_ = false, queuedApplyScheduled_ = false;
+	unsigned long long queuedRevision_ = 0;
+	void applyQueuedFolder();
+	bool needsGameNames() const;
+	void observeObsFolder();
+	QString unmatchedDestination() const;
+	QString obsFolderKey_;
+	QVariantMap obsFolders_, pluginFolders_;
+
 private:
 	static void onEvent(obs_frontend_event event, void *data);
 	void chooseFolder(const QString &folder = {}, bool createMissing = false, bool gameSelection = false);
 	void selectDestination();
 	void finishSelection(const QString &folder);
 	void editPresets();
-	void editFilenames();
+	void updateReplayFilename();
+	QString activeFilenamePreset() const;
+	Filenames::Settings filenameSettings_;
+	std::unique_ptr<ReplayFilenames> replayFilenames_;
+	std::shared_ptr<std::atomic<quint64>> filenameCounter_ = std::make_shared<std::atomic<quint64>>(1);
+	quint64 persistedFilenameCounter_ = 1;
 	void prepareRecordingFilename();
 	void restoreRecordingFilename();
-	QString activeFilenameLabel() const;
 	QHash<QString, QString> filenameLabels_;
-	bool prefixPreset_ = false;
-	bool prefixFallback_ = false;
+	FilenameNamingMode filenameMode_ = FilenameNamingMode::Presets;
 	QString fallbackExecutable_;
 	qint64 fallbackObservedAt_ = -10000;
 	QString originalFilenameFormat_;
@@ -57,7 +97,8 @@ private:
 	bool saveLocations(const QList<QPair<QString, QString>> *candidate = nullptr,
 			   const QHash<QString, FolderVolume> *bindings = nullptr,
 			   const QHash<QString, QString> *games = nullptr,
-			   const QHash<QString, QString> *labels = nullptr);
+			   const QHash<QString, QString> *labels = nullptr,
+			   const Filenames::Settings *filenames = nullptr, const bool *compact = nullptr);
 	void updateLocations();
 	void updatePresetMenu();
 	void scanGames();
@@ -120,6 +161,7 @@ private:
 	QPushButton *recents_;
 	QMenu *recentMenu_;
 	QPointer<QDialog> editor_;
+	bool unmatchedExpanded_ = true;
 	QByteArray presetGeometry_;
 	QByteArray presetSplitter_;
 	std::unique_ptr<QSettings> settings_;
