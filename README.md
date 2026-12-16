@@ -2,7 +2,7 @@
 
 # Recording Folder Dock
 
-Manage where OBS records, switch presets by game, and automatically add the game’s name to recording filenames—all from a dock.
+Manage recording folders, switch presets by game, and customize recording and replay filenames—all from an OBS dock. Automatically add a game’s name or create your own filename pattern.
 
 **OBS 33+ · Windows x64 · Linux x86-64 · OBS Flatpak**
 
@@ -22,7 +22,7 @@ Close OBS, then download the package for your installation.
 
 Open OBS and enable **Docks → Recording Folder**. On Windows and native Linux, keep the plugin, its `rfd-filesystem-helper` executable and `data` folder together; their installers keep a rollback backup and preserve settings.
 
-The native Linux binary targets Ubuntu 24.04 with the OBS PPA. Other distributions can [build from source](docs/DEVELOPMENT.md) or use OBS Flatpak. OBS 31.1–32 users should keep [v1.4.0](https://github.com/technicallyalex/recording-folder-dock/releases/tag/v1.4.0).
+The native Linux package requires OBS 33+ and was tested with OBS 33.0.3 on Ubuntu 26.04. Other distributions can [build from source](docs/DEVELOPMENT.md) or use OBS Flatpak. OBS 31.1–32 users should keep [v1.4.0](https://github.com/technicallyalex/recording-folder-dock/releases/tag/v1.4.0).
 
 [Portable installs, migration and uninstall](docs/INSTALLATION.md)
 
@@ -37,11 +37,11 @@ Open **+** for the unified preset manager. Choose **New preset**, enter a name a
 - **Save changes** saves preset and non-preset filename edits together and keeps the manager open without activating a preset.
 - **Cancel** discards unsaved edits. A completed folder switch remains active.
 
-Activation follows the dock's recording stop/resume settings and keeps a standard replay buffer running. Duplicate destinations do not imply a unique active preset. The panel is modeless so you can activate a preset without closing it; other OBS dialogs still block folder changes.
+Activation follows the dock’s recording behavior and keeps a standard replay buffer running. Selecting a list entry edits it; use the activation button or double-click to make it active. Presets sharing the same folder do not identify a unique active preset.
 
 Saving a new or changed path creates missing folders. The active preset's folder is also recreated in the background if it is deleted and its original drive is available. The editor remembers its size and list width.
 
-![Preset manager with a preset list, folder and game fields, and recording filename options](media/presets.png)
+![Preset manager with the active preset, recording and replay filename rules, and separate non-preset settings](media/presets.png)
 
 The folder indicator shows a check for reported read/write access, a cross for an unavailable or restricted folder, and a neutral state while checking. It does not guarantee free space or a successful recording. Errors appear in a dismissible message.
 
@@ -61,9 +61,9 @@ These are exclusive choices. Switching while idle never starts a recording. Cont
 
 In **Keep recording**, choosing another destination replaces the pending choice. Choosing the current folder cancels it. The displayed path stays on the current destination until the switch; hover it to see the pending folder. The destination is checked again when recording finishes. Profile/output changes cancel the pending switch.
 
-Existing stop/resume preferences migrate to the matching choice.
-
 Known destinations are checked before stopping; a failed check leaves the current recording running. Canceling a folder picker, or a failure after recording has stopped, leaves recording stopped. A failed resume shows an error without retrying automatically.
+
+When replay already uses the encoder, a new recording can wait for its next keyframe. A shorter keyframe interval in OBS reduces that delay. See [troubleshooting](docs/TROUBLESHOOTING.md) if a very short recording contains no video.
 
 **The plugin never starts or stops replay.** An active standard OBS replay buffer keeps its footage across folder changes; future saves use the new folder and can include footage from before and after the switch. An inactive buffer stays off. A save already in progress may use the previous destination. Unsupported live replay outputs must be stopped manually.
 
@@ -73,9 +73,9 @@ On Windows or native Linux:
 
 1. Start the game and open **+**.
 2. Select its preset, then use **Link game…** or enter the game's executable filename in **Linked game (optional)**. Choose the game, not its launcher.
-3. Save and enable **Auto-switch preset by game** in the dock.
+3. Save and enable **Auto** beside the dock’s preset button.
 
-**Linking is required.** Matching uses the executable, not the preset name. The picker filters system processes and shows application icons where available. If a game is missing, enter its executable filename manually. Leave the field empty for manual-only presets.
+**Automatic preset switching requires an executable link.** Matching uses the executable, not the preset name. The picker filters system processes and shows application icons where available. If a game is missing, enter its executable filename manually. Unlinked presets can still be selected manually; their filename rules can independently use Auto naming.
 
 Windows prefers a linked foreground game. Multiple ambiguous matches keep the current destination; closing a game also keeps the last destination. Manual folder changes are respected until another game is selected or all linked games exit. Detection runs locally about every two seconds; it does not identify games from a database. Proton/Wine identification is best-effort.
 
@@ -92,25 +92,35 @@ Each preset has two independent sections: **Recording filename**, then **Replay 
 | **Auto — add detected game name** | Add the filename label, linked executable, or recently detected game executable before the OBS filename. With no usable name, keep OBS naming. No executable link is required. |
 | **Custom filename** | Set a pattern for this preset and this output only. |
 
-**Without a preset** opens expanded and remembers whether you collapse it. It has a folder selector plus independent recording and replay choices: OBS filename (default), Auto game name, or Custom filename. These apply only when the output folder is not assigned to a preset. Auto uses a detected executable name and keeps OBS naming when none is available. Custom patterns support the same OBS tokens and token picker. **Keep current folder** (the default) leaves the active directory unchanged. **Use OBS recording folder** returns to the profile’s remembered OBS directory, kept separate from plugin-selected paths. **Custom path** is used by Auto when it detects a game without a linked preset; valid missing folders are created when saved. Folder changes follow the dock’s recording behavior and keep replay buffering running. Detection is local, not a game-title database; native Linux detection is limited and Flatpak cannot inspect host executables.
-
-Custom patterns combine ordinary text, OBS's native filename tokens, and `{game}`, `{preset}`, `{label}`, `{exe}`, `{counter}`, or `{obs_filename}`. **Insert token…** offers the searchable catalog; Enter inserts the selected match. For example, `{game} - %CCYY-%MM-%DD %hh-%mm-%ss` produces `Battlefield 6 - 2026-12-15 21-34-08.mkv`. Use `{{` and `}}` for literal braces. Previews do not consume counter values.
+Custom patterns support all **28 native OBS filename tokens**, plus `{game}`, `{preset}`, `{label}`, `{exe}`, `{counter}`, and `{obs_filename}`. **Insert token…** opens the searchable catalog. For example, `{game} - %CCYY-%MM-%DD %hh-%mm-%ss` produces `Battlefield 6 - 2026-12-15 21-34-08.mkv`. Use `{{` and `}}` for literal braces. Previews do not consume counter values.
 
 ![Preset editor with independent recording and replay filenames](media/filename-handling.png)
 
 Custom patterns need no executable link. `{game}` uses the filename label, then preset name, then executable stem; the **Add linked game name** choice specifically uses the label or linked executable. OBS controls the output extension. New recording rules apply to the next recording; standard OBS 33+ replay rules resolve at save time without stopping the buffer. Existing media is not renamed. The persistent counter is shared across outputs and may have gaps after unsuccessful attempts.
 
-Existing preset labels and fallback preferences migrate into the corresponding filename rules. If executable fallback was enabled, review both recording and replay naming in Without a preset after upgrading. New settings use OBS filenames for both outputs.
+### Without a preset
+
+This separate section applies when the output folder is not assigned to a preset. It starts expanded, remembers its open/closed state, and resizes the manager to fit. Collapsing it does not disable its settings.
+
+Recording and replay each offer **Use OBS filename** (default), **Auto game name**, or **Custom filename**. Auto keeps OBS naming when no game name is available. Custom uses the same tokens and picker as presets.
+
+| Folder choice | Result |
+| --- | --- |
+| **Keep current folder** | Leave the active directory unchanged. This is the default. |
+| **Use OBS recording folder** | Return to the profile’s remembered OBS directory, kept separate from plugin-selected paths. |
+| **Custom path** | With dock Auto enabled, use this folder when a detected game has no linked preset. Saving creates valid missing folders. |
+
+Folder changes follow Keep/Stop/Continue recording behavior and preserve replay buffering. Preset filename rules always take priority for their assigned folders.
 
 ## Appearance and updates
 
-The dock and its panels follow OBS’s appearance settings automatically. Open **About & Updates**, then choose **Dock display: Compact / Full**. **Compact** uses icons across the whole dock, with full names and explanations in tooltips. **Full** shows labels and recording descriptions without wrapping. Folder actions and recording choices stack when the dock is narrow. Both keep the same row hierarchy. The mode applies immediately and is remembered. Open **About & Updates** at the bottom of the dock to view the installed version and release notes, or check for updates. Controls adapt to the dock width and text size.
+The dock and its panels follow OBS’s appearance settings. In **About & Updates → Dock display**, choose **Compact** for icons with tooltips or **Full** for labels and recording descriptions. Both keep the same control hierarchy, adapt to the dock width, and remember your choice.
 
 ![Compact dock with the same control hierarchy and icon-only buttons](media/dock-compact.png)
 
 ![About and Updates panel with version information, update checks](media/about.png)
 
-Optional automatic update checks contact GitHub at most once a day; recording paths and game links are not sent. On Windows and native Linux, **Update and restart OBS** downloads a verified package and can close and reopen OBS. Recording, streaming, replay and virtual camera must be stopped first; the updater does not stop them for you. Flatpak updates use Flatpak or your software manager.
+**About & Updates** also shows the installed version and release notes. Optional automatic checks contact GitHub at most once a day; recording paths and game links are not sent. On Windows and native Linux, **Update and restart OBS** downloads a verified package and can close and reopen OBS. Recording, streaming, replay and virtual camera must be stopped first. Flatpak updates use Flatpak or your software manager.
 
 ## Upgrading from v1.11.1
 
