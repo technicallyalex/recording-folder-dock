@@ -17,6 +17,8 @@ Recording Folder Dock is an OBS Studio plugin that helps you organize recordings
 - **Works without a preset.** Use the detected game name in filenames or set a custom pattern. For detected games without a linked preset, Auto can keep the current folder, return to the OBS recording folder, or use a custom folder. Flatpak can't detect host games, but manual presets still work.
 - **Works with more than games.** Link a supported desktop app to a preset to keep app demos, tutorials, and other captures labeled and sorted.
 
+![Preset manager with recording and replay filename settings](media/presets.png)
+
 ## Documentation
 
 - [User Guide](docs/USER_GUIDE.md): presets, filenames, recording and replay workflows, appearance, and updates.
