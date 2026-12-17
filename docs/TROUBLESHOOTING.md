@@ -39,7 +39,7 @@ Known destinations are checked before stopping recording. Failed preflight leave
 
 ## Filenames and appearance
 
-For a missing filename label, check the active preset and the correct **Recording filename** or **Replay filename** rule. Use OBS filename preserves OBS naming. Linked-game naming requires an executable; Auto uses the label, link or recent detection. Custom patterns can use `{game}` or `{label}`. See the [filename reference](../README.md#recording-and-replay-filenames).
+For a missing filename label, check the active preset and the correct **Recording filename** or **Replay filename** rule. Use OBS filename preserves OBS naming. Linked-game naming requires an executable; Auto uses the label, link or recent detection. Custom patterns can use `{game}` or `{label}`. See the [filename reference](USER_GUIDE.md#recording-and-replay-filenames).
 
 Auto needs a usable name. Windows can detect a foreground application; native Linux needs an unambiguous linked game. Flatpak cannot inspect host executables. Without a usable name, Auto keeps OBS naming.
 
