@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "game-folders.hpp"
 #include "dock-icons.hpp"
 #include "about-updates.hpp"
 #include "plugin-ui.hpp"
@@ -209,15 +210,11 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 	DockIcons::set(gameAuto_, DockIcons::MechanicalSwitch);
 	gameAuto_->setAccessibleName(tr("Auto-switch preset by game"));
 	gameAuto_->setAccessibleDescription(tr(
-		"Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name. Keep recording waits until recording stops. Stop recording ends the file before switching. Continue in new folder ends this file and starts a new file there. The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved."));
+		"Link a game to a preset in Presets (+). Its folder becomes the recording destination when that game runs. Matching uses the executable, not the preset name."));
 	gameAuto_->setEnabled(gameDetectionSupported() || bool(gameProbe_));
 	gameAuto_->setToolTip(
 		gameAuto_->isEnabled()
-			? QStringLiteral("<qt>%1<br><br>%2</qt>")
-				  .arg(tr("Link a game to a preset in Presets (+). When that game runs, its folder becomes the recording destination. Choose Keep recording, Stop recording, or Continue in new folder below to control an active recording during the switch.")
-					       .toHtmlEscaped(),
-				       tr("The replay buffer stays running during folder changes. Future replays save to the new folder; unsaved footage is preserved.")
-					       .toHtmlEscaped())
+			? QStringLiteral("<qt>%1</qt>").arg(gameAuto_->accessibleDescription().toHtmlEscaped())
 			: QStringLiteral("<qt>%1</qt>")
 				  .arg(tr("Game detection is unavailable in this sandbox. Use native Windows or Linux OBS; manual presets still work.")
 					       .toHtmlEscaped()));
@@ -454,6 +451,10 @@ void FolderDock::updateDockLayout()
 	dockContent_->layout()->invalidate();
 	dockContent_->layout()->activate();
 	setMinimumHeight(qMax(180, dockContent_->layout()->minimumSize().height()));
+	// Changing the minimum during OBS layout restoration can resize this widget
+	// reentrantly. Refit the outer layout to the final rect, not the old resize event.
+	layout()->invalidate();
+	layout()->activate();
 	updateGeometry();
 	updatingDockLayout_ = false;
 }
@@ -462,6 +463,13 @@ void FolderDock::resizeEvent(QResizeEvent *event)
 {
 	QWidget::resizeEvent(event);
 	updateDockLayout();
+}
+
+void FolderDock::showEvent(QShowEvent *event)
+{
+	QWidget::showEvent(event);
+	// OBS restores the dock's saved geometry after registering its contents.
+	QTimer::singleShot(0, this, [this] { updateDockLayout(); });
 }
 
 void FolderDock::changeEvent(QEvent *event)
@@ -477,6 +485,7 @@ FolderDock::~FolderDock()
 	replayFilenames_.reset();
 	updateReplayFilename();
 	restoreRecordingFilename();
+	gamePool_.clear();
 	gamePool_.waitForDone();
 	healthProbe_->cancel();
 	selectionProbe_->cancel();
@@ -524,13 +533,30 @@ void FolderDock::observeObsFolder()
 	}
 }
 
-QString FolderDock::unmatchedDestination() const
+QString FolderDock::unmatchedDestination(const QString &executable) const
 {
+	if (filenameSettings_.unmatchedGameFolders)
+		return executable.isEmpty() ? filenameSettings_.unmatchedGameParent
+					    : gameFolderPath(filenameSettings_.unmatchedGameParent, executable);
 	if (filenameSettings_.unmatchedCustomFolder)
 		return filenameSettings_.unmatchedFolder;
 	if (filenameSettings_.unmatchedKeepCurrent)
 		return {};
 	return obsFolders_.value(obsFolderKey_).toString();
+}
+
+bool FolderDock::isAutomaticGameFolder(const QString &folder) const
+{
+	return filenameSettings_.unmatchedGameFolders &&
+	       isGameFolderPath(filenameSettings_.unmatchedGameParent, folder);
+}
+
+FolderVolume FolderDock::expectedVolume(const QString &folder) const
+{
+	const auto known = volumes_.value(normalizedFolder(folder));
+	return !known.known() && isAutomaticGameFolder(folder)
+		       ? volumes_.value(normalizedFolder(filenameSettings_.unmatchedGameParent))
+		       : known;
 }
 
 QString FolderDock::destinationIdentity() const
@@ -619,12 +645,13 @@ void FolderDock::refresh()
 			.arg((!hasGameLink && unmatchedDestination().isEmpty()
 				      ? tr("Link a game executable in Presets (+) to switch presets automatically.")
 			      : !unmatchedDestination().isEmpty()
-				      ? tr("Switch to a linked preset for its game, or the Without a preset folder for an unlinked game. Recording changes follow the selected recording behavior; replay stays running.")
+				      ? tr("Switch to a linked preset for its game, or the Without a preset folder for an unlinked game.")
 				      : gameAuto_->accessibleDescription())
 				     .toHtmlEscaped()));
 	QString presetCaption =
-		filenameSettings_.unmatchedCustomFolder && !filenameSettings_.unmatchedFolder.isEmpty() &&
-				normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(folder)
+		(isAutomaticGameFolder(folder) ||
+		 (filenameSettings_.unmatchedCustomFolder && !filenameSettings_.unmatchedFolder.isEmpty() &&
+		  normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(folder)))
 			? tr("Without a preset")
 			: tr("Presets");
 	for (const auto &preset : locations_)
@@ -694,12 +721,13 @@ void FolderDock::maintainPresetFolder(const QString &folder)
 	if (healthPath_ != folder)
 		healthFailures_ = 0;
 	healthPath_ = folder;
-	bool preset = filenameSettings_.unmatchedCustomFolder && !filenameSettings_.unmatchedFolder.isEmpty() &&
-		      normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(folder);
+	bool preset = isAutomaticGameFolder(folder) ||
+		      (filenameSettings_.unmatchedCustomFolder && !filenameSettings_.unmatchedFolder.isEmpty() &&
+		       normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(folder));
 	for (const auto &location : locations_)
 		if (normalizedFolder(location.second) == normalizedFolder(folder))
 			preset = true;
-	const auto expected = volumes_.value(normalizedFolder(folder));
+	const auto expected = expectedVolume(folder);
 	if (synchronousChecks_) {
 		acceptFolderHealth(checkFolder(folder, preset, expected), profileRevision_);
 	} else {
@@ -811,8 +839,9 @@ bool FolderDock::applyFolder(const QString &folder, QString &error)
 	for (const auto &location : locations_)
 		if (normalizedFolder(location.second) == normalizedFolder(normalized))
 			volumes_.insert(normalizedFolder(normalized), prepared.volume);
-	if (filenameSettings_.unmatchedCustomFolder &&
-	    normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(normalized))
+	if (isAutomaticGameFolder(normalized) ||
+	    (filenameSettings_.unmatchedCustomFolder &&
+	     normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(normalized)))
 		volumes_.insert(normalizedFolder(normalized), prepared.volume);
 	rememberFolder(normalized);
 	invalidateFolderHealth();
@@ -947,7 +976,7 @@ void FolderDock::preflight(const QString &folder, bool createMissing, std::funct
 		ready();
 	};
 	FolderRequest request{folder, createMissing, false, true,
-			      createMissing ? volumes_.value(normalizedFolder(folder)) : FolderVolume{}};
+			      createMissing ? expectedVolume(folder) : FolderVolume{}};
 	if (synchronousChecks_)
 		done(prepareFolder(request));
 	else
@@ -1015,8 +1044,9 @@ void FolderDock::applyQueuedFolder()
 	if (!unavailableReason(true).isEmpty())
 		return;
 	if (queuedCreate_) {
-		bool exists = filenameSettings_.unmatchedCustomFolder &&
-			      normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(queuedFolder_);
+		bool exists = isAutomaticGameFolder(queuedFolder_) ||
+			      (filenameSettings_.unmatchedCustomFolder &&
+			       normalizedFolder(filenameSettings_.unmatchedFolder) == normalizedFolder(queuedFolder_));
 		for (const auto &preset : locations_)
 			if (normalizedFolder(preset.second) == normalizedFolder(queuedFolder_))
 				exists = true;
@@ -1252,10 +1282,10 @@ void FolderDock::onEvent(obs_frontend_event event, void *data)
 
 bool FolderDock::needsGameNames() const
 {
-	if (filenameMode_ == FilenameNamingMode::Off)
-		return false;
 	if (!unmatchedDestination().isEmpty() && gameAuto_ && gameAuto_->isChecked())
 		return true;
+	if (filenameMode_ == FilenameNamingMode::Off)
+		return false;
 	if (filenameSettings_.unmatchedConfigured) {
 		for (const auto &rule : {filenameSettings_.unmatched.recording, filenameSettings_.unmatched.replay})
 			if (rule.source == "auto" || (rule.source == "custom" && (rule.pattern.contains("{game}") ||
@@ -1307,18 +1337,11 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 {
 	if (!snapshot.supported)
 		return;
-	const auto match = matchGamePreset(snapshot, locations_, games_);
+	const auto allowed = filterGameApplications(snapshot, filenameSettings_.ignoredApplications);
+	const auto match = matchGamePreset(allowed, locations_, games_);
 	QString foreground;
 	if (needsGameNames()) {
-		for (const auto &process : snapshot.processes) {
-			if (!process.foreground || !selectableGameApplication(process))
-				continue;
-			const auto name = process.executable.toCaseFolded();
-			if (QStringList{"explorer.exe", "steam.exe", "epicgameslauncher.exe", "obs64.exe"}.contains(
-				    name))
-				continue;
-			foreground = process.executable;
-		}
+		foreground = detectedGameExecutable(allowed);
 #ifndef Q_OS_WIN
 		if (foreground.isEmpty() && match.preset >= 0)
 			foreground = games_.value(locations_[match.preset].first);
@@ -1328,7 +1351,7 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 			fallbackObservedAt_ = now();
 		} else {
 			bool stillRunning = false;
-			for (const auto &process : snapshot.processes)
+			for (const auto &process : allowed.processes)
 				if (gameExecutableKey(process.executable) == gameExecutableKey(fallbackExecutable_))
 					stillRunning = true;
 			if (stillRunning)
@@ -1350,7 +1373,10 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 	if (match.preset < 0 || unmatchedForeground) {
 		if ((unmatchedForeground || !match.anyRunning) && !unmatchedDestination().isEmpty() &&
 		    !fallbackExecutable_.isEmpty() && now() - fallbackObservedAt_ <= 6000) {
-			preset = {tr("Without a preset"), unmatchedDestination()};
+			const auto folder = unmatchedDestination(fallbackExecutable_);
+			if (folder.isEmpty())
+				return;
+			preset = {tr("Without a preset"), folder};
 			identity = gameExecutableKey(fallbackExecutable_);
 		} else {
 			gameCandidate_.clear();
@@ -1367,7 +1393,7 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 		return;
 	}
 	// Require two stable observations, honor recording stop consent, and respect manual override
-	// until another linked game becomes active or all linked games have exited.
+	// until another detected game becomes active or all detected games have exited.
 	if (now() - gameCandidateSince_ < 1500 || now() < gameRetryAt_ || key == gameApplied_ ||
 	    (recordingMode_ == RecordingMode::Keep && (recordingBusy_ || obs_frontend_recording_active())) ||
 	    operation_ != Operation::Idle || picker_ || editor_ || !queuedFolder_.isEmpty() ||
@@ -1380,7 +1406,10 @@ void FolderDock::applyGameSnapshot(const GameSnapshot &snapshot)
 	gameApplied_ = key;
 	if (normalizedFolder(value(config, target.section, target.key)) == normalizedFolder(preset.second))
 		return;
-	chooseFolder(preset.second, identity.isEmpty() || filenameSettings_.unmatchedCustomFolder, true);
+	chooseFolder(preset.second,
+		     identity.isEmpty() || filenameSettings_.unmatchedCustomFolder ||
+			     filenameSettings_.unmatchedGameFolders,
+		     true);
 	// Preflight failures happen before the asynchronous stop/apply workflow.
 	if (operation_ == Operation::Idle &&
 	    normalizedFolder(value(config, target.section, target.key)) != normalizedFolder(preset.second)) {

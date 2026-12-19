@@ -8,6 +8,10 @@
 #include <util/config-file.h>
 #include <QApplication>
 #include <QDialog>
+#include <QDialogButtonBox>
+#include <QListWidget>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QDir>
 #include <QFont>
 #include <QMenu>
@@ -221,7 +225,7 @@ int main(int argc, char **argv)
 		auto capture = [&output, &ok](QWidget *widget, const QString &name) {
 			if (qobject_cast<QDialog *>(widget))
 				widget->activateWindow();
-			for (int pass = 0; pass < 3; ++pass)
+			for (int pass = 0; pass < 8; ++pass)
 				QApplication::processEvents();
 			ok = widget->grab().save(output.filePath(name + ".png")) && ok;
 		};
@@ -346,6 +350,118 @@ int main(int argc, char **argv)
 		editor->findChild<PresetInspector *>("presetInspector")->setActiveFolder(current);
 		editor->resize(1040, 660);
 		capture(editor, "presets");
+		editor->findChild<QPushButton *>("ignoredApplications")->click();
+		auto *firstSelection = editor->findChild<QDialog *>("ignoredApplicationsSelection");
+		capture(firstSelection, "ignored-first-open");
+		auto *firstChoices = firstSelection->findChild<QListWidget *>("ignoredApplicationsChoices");
+		if (qEnvironmentVariableIsSet("RFD_CAPTURE_EXCLUSIONS_AUDIT")) {
+			firstSelection->reject();
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			auto *fullPanel = editor->findChild<QDialog *>("ignoredApplicationsEditor");
+			capture(fullPanel, "ignored-first-cancel-panel");
+			fullPanel->reject();
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			editor->findChild<QPushButton *>("ignoredApplications")->click();
+			firstSelection = editor->findChild<QDialog *>("ignoredApplicationsSelection");
+			firstChoices = firstSelection->findChild<QListWidget *>("ignoredApplicationsChoices");
+		}
+		if (firstChoices->count())
+			firstChoices->item(0)->setCheckState(Qt::Checked);
+		capture(firstSelection, "ignored-first-open-selected");
+		if (qEnvironmentVariableIsSet("RFD_CAPTURE_EXCLUSIONS_AUDIT")) {
+			const auto originalFont = firstSelection->font();
+			firstSelection->setFont(QFont("Segoe UI", 15));
+			for (auto *child : firstSelection->findChildren<QWidget *>())
+				child->setFont(QFont("Segoe UI", 15));
+			firstSelection->resize(360, 240);
+			capture(firstSelection, "ignored-first-open-large-text");
+			firstSelection->setFont(originalFont);
+			for (auto *child : firstSelection->findChildren<QWidget *>())
+				child->setFont(originalFont);
+		}
+		firstSelection->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+		auto *ignored = editor->findChild<QDialog *>("ignoredApplicationsEditor");
+		capture(ignored, "ignored-applications");
+		if (qEnvironmentVariableIsSet("RFD_CAPTURE_EXCLUSIONS_AUDIT")) {
+			QJsonObject audit;
+			auto *entries = ignored->findChild<QListWidget *>("ignoredApplicationsList");
+			entries->setCurrentRow(0);
+			entries->setFocus();
+			capture(ignored, "ignored-selected");
+			QJsonArray traversal;
+			for (int step = 0; step < 7; ++step) {
+				auto *focused = QApplication::focusWidget();
+				if (!focused)
+					break;
+				const auto *button = qobject_cast<QPushButton *>(focused);
+				traversal.append(button ? button->text() : focused->objectName());
+				QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+				QApplication::sendEvent(focused, &tab);
+			}
+			audit.insert("tabOrder", traversal);
+			audit.insert("textColor", ignored->palette().color(QPalette::WindowText).name());
+			audit.insert("background", ignored->palette().color(QPalette::Window).name());
+			audit.insert("selectionText", entries->palette().color(QPalette::HighlightedText).name());
+			audit.insert("selectionBackground", entries->palette().color(QPalette::Highlight).name());
+			const auto originalFont = ignored->font();
+			ignored->setFont(QFont("Segoe UI", 15));
+			for (auto *child : ignored->findChildren<QWidget *>())
+				child->setFont(QFont("Segoe UI", 15));
+			ignored->resize(360, 240);
+			capture(ignored, "ignored-small-large-text");
+			if (auto *help = ignored->findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly)) {
+				audit.insert("largeTextHelpHeight", help->height());
+				audit.insert("largeTextHelpRequiredHeight", help->heightForWidth(help->width()));
+				audit.insert("largeTextPointSize", help->font().pointSize());
+			}
+			QFile evidence(output.filePath("ignored-design-metrics.json"));
+			if (evidence.open(QIODevice::WriteOnly))
+				evidence.write(QJsonDocument(audit).toJson());
+			ignored->setFont(originalFont);
+			for (auto *child : ignored->findChildren<QWidget *>())
+				child->setFont(originalFont);
+			ignored->resize(500, 380);
+			entries->selectAll();
+			ignored->findChild<QPushButton *>("removeIgnoredApplication")->click();
+			capture(ignored, "ignored-empty");
+			editor->findChild<FilenameWorkspace *>()->setIgnoredApplications({"AnotherGame.exe"});
+			ignored->reject();
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			editor->findChild<QPushButton *>("ignoredApplications")->click();
+			ignored = editor->findChild<QDialog *>("ignoredApplicationsEditor");
+		}
+		ignored->findChild<QPushButton *>("addIgnoredApplication")->click();
+		auto *applicationPicker = ignored->findChild<QDialog *>("ignoredApplicationPicker");
+		capture(applicationPicker, "ignore-application-picker");
+		if (qEnvironmentVariableIsSet("RFD_CAPTURE_EXCLUSIONS_AUDIT")) {
+			auto *choices = applicationPicker->findChild<QComboBox *>("runningGameList");
+			choices->showPopup();
+			if (auto *popup = QApplication::activePopupWidget())
+				capture(popup, "ignore-running-choices");
+			choices->hidePopup();
+			choices->setEditText("C:/Applications/Browser.exe");
+			capture(applicationPicker, "ignore-invalid-path");
+			choices->setEditText("AnotherGame.exe");
+			capture(applicationPicker, "ignore-duplicate-entry");
+			applicationPicker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+			capture(ignored, "ignored-after-duplicate");
+			ignored->findChild<QPushButton *>("addIgnoredApplication")->click();
+			applicationPicker = ignored->findChild<QDialog *>("ignoredApplicationPicker");
+			// The accepted picker is deleted later; select the newly visible dialog.
+			for (auto *candidate : ignored->findChildren<QDialog *>("ignoredApplicationPicker"))
+				if (candidate->isVisible())
+					applicationPicker = candidate;
+			choices = applicationPicker->findChild<QComboBox *>("runningGameList");
+			choices->setEditText("MyBackgroundApplication.exe");
+			applicationPicker->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+			applicationPicker = nullptr;
+			capture(ignored, "ignored-after-add");
+		}
+		if (applicationPicker)
+			applicationPicker->reject();
+		ignored->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		auto *disclosure = editor->findChild<QToolButton *>("unmatchedDisclosure");
 		disclosure->click();
 		capture(editor, "presets-collapsed");
@@ -363,6 +479,9 @@ int main(int argc, char **argv)
 		unmatchedReplay->setCurrentIndex(unmatchedReplay->findData("custom"));
 		editor->findChild<QLineEdit *>("unmatchedReplayPattern")->setText("Highlights_%CCYY-%MM-%DD_{counter}");
 		capture(editor, "without-preset-options");
+		unmatchedFolderSource->setCurrentIndex(unmatchedFolderSource->findData("game"));
+		editor->findChild<QLineEdit *>("unmatchedFolderPath")->setText("/home/obsqa/Recordings");
+		capture(editor, "unmatched-game-folders");
 		unmatchedFolderSource->setCurrentIndex(unmatchedFolderSource->findData("current"));
 		unmatchedRecording->setCurrentIndex(unmatchedRecording->findData("obs"));
 		unmatchedReplay->setCurrentIndex(unmatchedReplay->findData("obs"));

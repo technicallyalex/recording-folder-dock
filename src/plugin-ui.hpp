@@ -275,6 +275,7 @@ QPushButton#aboutUpdatesButton:pressed:enabled { background: RFD_INTERACTION_PRE
 QPushButton#presets, QPushButton#recents { text-align: center; padding-left: 26px; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }
+QLineEdit#unmatchedFolderPath:disabled { color: %6; background: %2; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
 QLineEdit#presetCellEditor { background: %3; color: %1; border: 2px solid #7fa7ff; border-radius: 2px; padding: 2px 4px; selection-background-color: #2856cf; selection-color: white; }
 QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid %6; border-radius: 7px; background: %2; }
@@ -310,6 +311,9 @@ QFrame[frameShape="4"], QFrame[frameShape="5"] { color: %4; background: %4; max-
 QCheckBox { background: transparent; spacing: 7px; }
 QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid %4; border-radius: 3px; background: %3; }
 QCheckBox::indicator:checked { background: #2856cf; image: url(:/updates/check.svg); }
+QListWidget#ignoredApplicationsChoices::item { padding: 4px 2px; }
+QListWidget#ignoredApplicationsChoices::indicator { width: 15px; height: 15px; border: 1px solid %6; border-radius: 3px; background: %3; }
+QListWidget#ignoredApplicationsChoices::indicator:checked { background: #2856cf; image: url(:/updates/check.svg); }
 QComboBox::down-arrow { image: url(:/updates/chevron.svg); width: 12px; height: 12px; }
 QToolTip { color: %1; background: %3; border: 1px solid %4; padding: 6px; }
  )")

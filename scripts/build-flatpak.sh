@@ -76,7 +76,7 @@ flatpak-builder --user --install-deps-from=flathub --repo="$work_dir/repo" \
     "$work_dir/build" "$manifest"
 test -f "$work_dir/build/files/lib/obs-modules/plugins/recording-folder-dock.so"
 test -x "$work_dir/build/files/lib/obs-modules/plugins/rfd-filesystem-helper"
-test -f "$work_dir/build/files/share/obs-modules/plugins/recording-folder-dock/locale/en-US.ini"
+test -f "$work_dir/build/files/share/obs/obs-modules/plugins/recording-folder-dock/locale/en-US.ini"
 flatpak build-bundle --runtime "$work_dir/repo" "$package" \
     com.obsproject.Studio.Plugin.RecordingFolderDock "$obs_branch"
 echo "Package ready: $package"

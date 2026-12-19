@@ -27,7 +27,9 @@ enum Kind {
 	StopRecording,
 	ResumeRecording,
 	MechanicalSwitch,
-	WaitRecording
+	WaitRecording,
+	ChevronDown,
+	ChevronRight
 };
 class Engine final : public QIconEngine {
 public:
@@ -64,6 +66,12 @@ public:
 			p->drawPath(shape);
 		};
 		switch (kind_) {
+		case ChevronDown:
+			path({{6, 9}, {12, 15}, {18, 9}});
+			break;
+		case ChevronRight:
+			path({{9, 6}, {15, 12}, {9, 18}});
+			break;
 		case MechanicalSwitch:
 			p->drawRoundedRect(QRectF(4, 12, 16, 9), 2, 2);
 			p->drawEllipse(QRectF(8.5, 13, 7, 5));

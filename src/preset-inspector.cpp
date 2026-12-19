@@ -569,6 +569,7 @@ void PresetInspector::setActivePresetId(const QString &id)
 {
 	activeById_ = true;
 	activeId_ = id;
+	bool changed = false;
 	{
 		const QSignalBlocker blocker(model_);
 		for (int row = 0; row < rowCount(); ++row) {
@@ -576,11 +577,19 @@ void PresetInspector::setActivePresetId(const QString &id)
 			if (!name)
 				continue;
 			const bool inUse = !id.isEmpty() && item(row, 4) && item(row, 4)->text() == id;
-			name->setData(inUse, ActiveRole);
-			name->setData(name->text() + (inUse ? tr(", Active") : QString()), Qt::AccessibleTextRole);
+			const auto accessible = name->text() + (inUse ? tr(", Active") : QString());
+			if (name->data(ActiveRole).toBool() != inUse) {
+				name->setData(inUse, ActiveRole);
+				changed = true;
+			}
+			if (name->data(Qt::AccessibleTextRole).toString() != accessible) {
+				name->setData(accessible, Qt::AccessibleTextRole);
+				changed = true;
+			}
 		}
 	}
-	list_->viewport()->update();
+	if (changed)
+		list_->viewport()->update();
 }
 
 void PresetInspector::updateLabelWidths()

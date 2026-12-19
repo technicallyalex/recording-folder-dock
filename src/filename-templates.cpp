@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <QUuid>
 #include <obs.h>
@@ -46,14 +47,19 @@ QByteArray Settings::encode() const
 	for (auto i = ids.cbegin(); i != ids.cend(); ++i)
 		names.insert(i.key(), i.value());
 	QJsonObject document{{"version", 2}, {"global", globalPreset}, {"ids", names}, {"presets", p}, {"templates", t}};
+	document.insert("ignoredApplications", QJsonArray::fromStringList(ignoredApplications));
+	document.insert("ignoredApplicationsConfigured",
+			ignoredApplicationsConfigured || !ignoredApplications.isEmpty());
 	if (unmatchedConfigured)
 		document.insert("unmatched", QJsonObject{{"recording", ruleJson(unmatched.recording)},
 							 {"replay", ruleJson(unmatched.replay)},
 							 {"folder", unmatchedFolder},
+							 {"gameParent", unmatchedGameParent},
 							 {"folderModeVersion", 2},
-							 {"folderSource", unmatchedCustomFolder  ? "custom"
-									  : unmatchedKeepCurrent ? "current"
-												 : "obs"}});
+							 {"folderSource", unmatchedGameFolders    ? "game"
+									  : unmatchedCustomFolder ? "custom"
+									  : unmatchedKeepCurrent  ? "current"
+												  : "obs"}});
 	return QJsonDocument(document).toJson(QJsonDocument::Compact);
 }
 Settings Settings::decode(const QByteArray &bytes)
@@ -62,13 +68,24 @@ Settings Settings::decode(const QByteArray &bytes)
 	const auto o = QJsonDocument::fromJson(bytes).object();
 	if (o.value("version").toInt() != 1 && o.value("version").toInt() != 2)
 		return result;
+	if (o.value("ignoredApplications").isArray()) {
+		// Existing saved lists, including intentionally empty lists, need no first-open setup.
+		result.ignoredApplicationsConfigured = o.value("ignoredApplicationsConfigured").toBool(true);
+		result.ignoredApplications.clear();
+		for (const auto &name : o.value("ignoredApplications").toArray())
+			if (name.isString() && !name.toString().trimmed().isEmpty())
+				result.ignoredApplications.append(name.toString().trimmed());
+		result.ignoredApplicationsConfigured |= !result.ignoredApplications.isEmpty();
+	}
 	result.globalPreset = o.value("global").toString();
 	result.unmatchedConfigured = o.value("unmatched").isObject();
 	if (result.unmatchedConfigured) {
 		const auto unmatched = o.value("unmatched").toObject();
 		result.unmatchedFolder = unmatched.value("folder").toString();
+		result.unmatchedGameParent = unmatched.value("gameParent").toString();
+		result.unmatchedGameFolders = unmatched.value("folderSource").toString() == "game";
 		result.unmatchedCustomFolder = unmatched.value("folderSource").toString() == "custom";
-		result.unmatchedKeepCurrent = !result.unmatchedCustomFolder &&
+		result.unmatchedKeepCurrent = !result.unmatchedCustomFolder && !result.unmatchedGameFolders &&
 					      (unmatched.value("folderModeVersion").toInt() < 2 ||
 					       unmatched.value("folderSource").toString("current") != "obs");
 		result.unmatched = {readRule(unmatched.value("recording")), readRule(unmatched.value("replay"))};
@@ -228,6 +245,9 @@ Settings presetOnly(const Settings &settings)
 QString validate(const Settings &settings)
 {
 	if (settings.unmatchedConfigured) {
+		if (settings.unmatchedGameFolders && (settings.unmatchedGameParent.trimmed().isEmpty() ||
+						      !QDir::isAbsolutePath(settings.unmatchedGameParent)))
+			return tr("Choose a full parent folder path for game folders.");
 		if (settings.unmatchedCustomFolder &&
 		    (settings.unmatchedFolder.trimmed().isEmpty() || !QDir::isAbsolutePath(settings.unmatchedFolder)))
 			return tr("Without a preset needs a full custom folder path.");

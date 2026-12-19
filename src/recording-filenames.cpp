@@ -130,6 +130,16 @@ void FolderDock::updateReplayFilename()
 		replayFilenames_.reset();
 		return;
 	}
+	bool overrides = filenameMode_ != FilenameNamingMode::Off &&
+			 (filenameSettings_.unmatchedConfigured ? filenameSettings_.unmatched.replay.source != "obs"
+								: filenameMode_ == FilenameNamingMode::UnmatchedGame);
+	if (filenameMode_ != FilenameNamingMode::Off)
+		for (const auto &preset : filenameSettings_.presets)
+			overrides = overrides || preset.replay.source != "obs";
+	if (!overrides) {
+		replayFilenames_.reset();
+		return;
+	}
 	auto *output = obs_frontend_get_replay_buffer_output();
 	if (!output) {
 		replayFilenames_.reset();

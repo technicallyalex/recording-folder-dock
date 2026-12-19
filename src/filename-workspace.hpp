@@ -17,15 +17,21 @@ public:
 	int mode() const;
 	void refresh();
 	void setDetectedExecutable(const QString &executable);
+	void setFolderContext(const QString &current, const QString &obs);
 	void setUnmatchedExpanded(bool expanded);
 	bool unmatchedExpanded() const;
+	QStringList ignoredApplications() const { return state_.ignoredApplications; }
+	void setIgnoredApplications(const QStringList &names);
 signals:
 	void changed();
 	void disclosureChanged(bool expanded);
+	void ignoredApplicationsRequested();
 
 private:
 	PresetInspector *inspector_;
 	QString detectedExecutable_;
+	QString currentFolder_, obsFolder_;
+	void refreshFolderPath();
 	Filenames::Settings state_;
 	QToolButton *unmatchedDisclosure_ = nullptr;
 	QWidget *unmatchedBody_ = nullptr;

@@ -16,6 +16,27 @@ int main(int argc, char **argv)
 {
 	QCoreApplication app(argc, argv);
 	Filenames::Settings state;
+	check(state.ignoredApplications.isEmpty() && !state.ignoredApplicationsConfigured,
+	      "fresh settings wait for the user's application choices instead of shipping a block list");
+	check(!Filenames::Settings::decode("{\"version\":2}").ignoredApplicationsConfigured &&
+		      !Filenames::Settings::decode(state.encode()).ignoredApplicationsConfigured,
+	      "missing and not-yet-configured lists retain first-open selection across saves");
+	check(Filenames::Settings::decode("{\"version\":2,\"ignoredApplications\":[]}").ignoredApplicationsConfigured,
+	      "legacy intentionally empty lists are preserved as configured");
+	const auto legacy = Filenames::Settings::decode("{\"version\":2,\"ignoredApplications\":[\"Browser.exe\"]}");
+	check(legacy.ignoredApplicationsConfigured && legacy.ignoredApplications == QStringList{"Browser.exe"},
+	      "legacy saved application choices bypass setup without adding or removing entries");
+	{
+		auto exclusions = state;
+		exclusions.ignoredApplications = {"Browser.exe", "Editor.exe"};
+		exclusions.ignoredApplicationsConfigured = true;
+		check(Filenames::Settings::decode(exclusions.encode()).ignoredApplications ==
+			      exclusions.ignoredApplications,
+		      "custom application exclusions survive settings serialization");
+		exclusions.ignoredApplications.clear();
+		check(Filenames::Settings::decode(exclusions.encode()).ignoredApplications.isEmpty(),
+		      "an intentionally empty ignore list is not replaced by defaults");
+	}
 	state.ids = {{"General", "g"}, {"ARC Raiders", "a"}};
 	state.globalPreset = "g";
 	state.templates.insert("t", {"Game + timestamp", "{game} - %CCYY-%MM-%DD %hh-%mm-%ss"});
@@ -88,6 +109,17 @@ int main(int argc, char **argv)
 	check(oldFolderMode.unmatchedKeepCurrent,
 	      "legacy OBS folder label migrates to its actual keep-current behavior");
 	auto obsMode = Filenames::Settings{};
+	auto gameFolders = Filenames::Settings{};
+	gameFolders.unmatchedConfigured = true;
+	gameFolders.unmatchedGameFolders = true;
+	gameFolders.unmatchedGameParent = QCoreApplication::applicationDirPath();
+	const auto gameRestored = Filenames::Settings::decode(gameFolders.encode());
+	check(gameRestored.unmatchedGameFolders && !gameRestored.unmatchedKeepCurrent &&
+		      gameRestored.unmatchedGameParent == gameFolders.unmatchedGameParent &&
+		      Filenames::validate(gameRestored).isEmpty(),
+	      "game-folder mode and its parent survive serialization");
+	gameFolders.unmatchedGameParent = "relative";
+	check(!Filenames::validate(gameFolders).isEmpty(), "automatic game folders require an absolute parent");
 	obsMode.unmatchedConfigured = true;
 	obsMode.unmatchedKeepCurrent = false;
 	check(!Filenames::Settings::decode(obsMode.encode()).unmatchedKeepCurrent,

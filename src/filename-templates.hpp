@@ -19,9 +19,13 @@ struct Preset {
 	Rule replay;
 };
 struct Settings {
+	QStringList ignoredApplications;
+	bool ignoredApplicationsConfigured = false;
 	QString globalPreset;
 	Preset unmatched;
 	QString unmatchedFolder;
+	QString unmatchedGameParent;
+	bool unmatchedGameFolders = false;
 	bool unmatchedCustomFolder = false;
 	bool unmatchedKeepCurrent = true;
 	bool unmatchedConfigured = false;

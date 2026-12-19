@@ -7,6 +7,7 @@
 #include "preset-dialog.hpp"
 #include "filename-workspace.hpp"
 #include "settings-store.hpp"
+#include "draft-state-cache.hpp"
 #include <QAccessible>
 #include <QComboBox>
 #include <QButtonGroup>
@@ -25,6 +26,7 @@
 #include <QFileDialog>
 #include <QHeaderView>
 #include <QLabel>
+#include <QListWidget>
 #include <QGroupBox>
 #include <QTabWidget>
 #include <QAction>
@@ -39,7 +41,122 @@
 #include <QVBoxLayout>
 #include <QSaveFile>
 #include <QTemporaryDir>
+#include <QStackedWidget>
+#include <QSet>
 #include <obs.h>
+#include <utility>
+#include <algorithm>
+
+namespace {
+class DialogTextSizer final : public QObject {
+public:
+	DialogTextSizer(QDialog *dialog, QList<QLabel *> labels, QListWidget *list)
+		: QObject(dialog),
+		  dialog_(dialog),
+		  labels_(std::move(labels)),
+		  list_(list)
+	{
+		timer_.setSingleShot(true);
+		connect(&timer_, &QTimer::timeout, this, [this] {
+			const auto margins = dialog_->layout()->contentsMargins();
+			const auto width = qMax(1, dialog_->width() - margins.left() - margins.right());
+			for (auto *label : labels_)
+				label->setMinimumHeight(
+					qMax(label->fontMetrics().height(), label->heightForWidth(width)));
+			if (list_)
+				list_->setMinimumHeight(list_->fontMetrics().height() * 3 + list_->frameWidth() * 2 +
+							8);
+			dialog_->layout()->activate();
+			dialog_->setMinimumHeight(dialog_->layout()->minimumSize().height());
+		});
+		dialog_->installEventFilter(this);
+	}
+
+protected:
+	bool eventFilter(QObject *, QEvent *event) override
+	{
+		if ((event->type() == QEvent::Show || event->type() == QEvent::Resize ||
+		     event->type() == QEvent::LayoutRequest || event->type() == QEvent::FontChange) &&
+		    !timer_.isActive())
+			timer_.start(0);
+		return false;
+	}
+
+private:
+	QDialog *dialog_;
+	QList<QLabel *> labels_;
+	QListWidget *list_;
+	QTimer timer_;
+};
+
+QList<RunningGame> applicationChoices(const GameSnapshot &snapshot)
+{
+	QMap<QString, RunningGame> applications;
+	for (const auto &process : snapshot.processes) {
+		if (!selectableGameApplication(process))
+			continue;
+		const auto key = gameExecutableKey(process.executable);
+		if (!applications.contains(key) || process.foreground)
+			applications.insert(key, process);
+	}
+	auto choices = applications.values();
+	std::sort(choices.begin(), choices.end(), [](const RunningGame &a, const RunningGame &b) {
+		return a.executable.compare(b.executable, Qt::CaseInsensitive) < 0;
+	});
+	return choices;
+}
+
+QIcon applicationIcon(const QString &executable)
+{
+	QIcon icon;
+#ifndef Q_OS_WIN
+	icon = QIcon::fromTheme(QFileInfo(executable).baseName());
+#else
+	Q_UNUSED(executable);
+#endif
+	return icon.isNull() ? DockIcons::icon(DockIcons::Gamepad) : icon;
+}
+
+void loadApplicationIcons(QDialog *dialog, const QString &program, const QList<RunningGame> &choices,
+			  std::function<void(int, const QIcon &)> apply)
+{
+#ifdef Q_OS_WIN
+	// Shell icon lookup can touch disconnected paths; keep it in the bounded helper.
+	auto *icons = new FilesystemProbe(dialog, program);
+	QObject::connect(dialog, &QDialog::finished, icons, [icons] { icons->cancel(); });
+	if (auto *parent = qobject_cast<QDialog *>(dialog->parentWidget()))
+		QObject::connect(parent, &QDialog::finished, icons, [icons] { icons->cancel(); });
+	const QPointer<QDialog> guard(dialog);
+	auto next = std::make_shared<std::function<void(int)>>();
+	const std::weak_ptr<std::function<void(int)>> weak = next;
+	*next = [guard, icons, choices, apply, weak](int index) {
+		if (!guard)
+			return;
+		while (index < choices.size() && choices[index].imagePath.isEmpty())
+			++index;
+		if (index >= choices.size())
+			return;
+		auto continuation = weak.lock();
+		icons->request({choices[index].imagePath, false, false, false, {}, true},
+			       [guard, apply, index, continuation](FolderHealth result) {
+				       if (!guard)
+					       return;
+				       QPixmap pixmap;
+				       if (result.accessible && pixmap.loadFromData(result.iconPng, "PNG"))
+					       apply(index, QIcon(pixmap));
+				       if (continuation)
+					       (*continuation)(index + 1);
+			       });
+	};
+	(*next)(0);
+#else
+	Q_UNUSED(dialog);
+	Q_UNUSED(program);
+	Q_UNUSED(choices);
+	Q_UNUSED(apply);
+#endif
+}
+} // namespace
 
 void FolderDock::loadLocations()
 {
@@ -87,8 +204,11 @@ void FolderDock::loadLocations()
 		const FolderVolume unmatchedVolume{
 			QByteArray::fromBase64(settings_->value("unmatchedVolumeDevice").toByteArray()),
 			settings_->value("unmatchedVolumeRoot").toString()};
-		if (unmatchedVolume.known() && !filenameSettings_.unmatchedFolder.isEmpty())
-			volumes_.insert(normalizedFolder(filenameSettings_.unmatchedFolder), unmatchedVolume);
+		const auto unmatchedPath = filenameSettings_.unmatchedGameFolders
+						   ? filenameSettings_.unmatchedGameParent
+						   : filenameSettings_.unmatchedFolder;
+		if (unmatchedVolume.known() && !unmatchedPath.isEmpty())
+			volumes_.insert(normalizedFolder(unmatchedPath), unmatchedVolume);
 		filenameCounter_->store(qMax<quint64>(1, settings_->value("filenameCounter", 1).toULongLong()));
 		persistedFilenameCounter_ = filenameCounter_->load();
 		const bool legacy = !settings_->contains("filenameConfig");
@@ -156,7 +276,8 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 			settings.setValue("filenameConfig", naming.encode());
 			settings.setValue("obsRecordingFolders", obsFolders_);
 			settings.setValue("pluginRecordingFolders", pluginFolders_);
-			const auto unmatchedVolume = volumes.value(normalizedFolder(naming.unmatchedFolder));
+			const auto unmatchedVolume = volumes.value(normalizedFolder(
+				naming.unmatchedGameFolders ? naming.unmatchedGameParent : naming.unmatchedFolder));
 			settings.setValue("unmatchedVolumeDevice", unmatchedVolume.device.toBase64());
 			settings.setValue("unmatchedVolumeRoot", unmatchedVolume.root);
 			settings.setValue("presetOnlyFilenames", true);
@@ -243,6 +364,221 @@ void FolderDock::rememberFolder(const QString &folder)
 	saveLocations();
 }
 
+void FolderDock::scanApplications(QDialog *receiver, std::function<void(const GameSnapshot &)> populate)
+{
+	const QPointer<QDialog> guard(receiver);
+	const auto canceled = std::make_shared<std::atomic_bool>(false);
+	connect(receiver, &QDialog::finished, receiver, [canceled] { canceled->store(true); });
+	if (auto *parent = qobject_cast<QDialog *>(receiver->parentWidget()))
+		connect(parent, &QDialog::finished, receiver, [canceled] { canceled->store(true); });
+	if (gameProbe_)
+		populate(gameProbe_());
+	else
+		gamePool_.start([this, guard, populate, canceled] {
+			if (canceled->load())
+				return;
+			const auto snapshot = runningGames(true);
+			if (canceled->load())
+				return;
+			QMetaObject::invokeMethod(
+				this,
+				[guard, populate, snapshot, canceled] {
+					if (guard && !canceled->load())
+						populate(snapshot);
+				},
+				Qt::QueuedConnection);
+		});
+}
+
+void FolderDock::pickIgnoredApplications(QDialog *parent, const QStringList &current,
+					 std::function<void(const QStringList &)> chosen)
+{
+	auto *picker = new QDialog(parent);
+	picker->setObjectName("ignoredApplicationsSelection");
+	picker->setAttribute(Qt::WA_DeleteOnClose);
+	picker->setWindowTitle(tr("Choose applications to ignore"));
+	PluginUi::apply(picker, PluginUi::appearance(this));
+	picker->resize(500, 380);
+	auto *layout = new QVBoxLayout(picker);
+	auto *help = new QLabel(
+		tr("Select the apps Auto should ignore when choosing presets, folders, and game names. You can change this list later."),
+		picker);
+	help->setWordWrap(true);
+	layout->addWidget(help);
+	auto *status = new QLabel(tr("Loading running applications…"), picker);
+	status->setObjectName("ignoredApplicationsSelectionStatus");
+	status->setWordWrap(true);
+	layout->addWidget(status);
+	auto *list = new QListWidget(picker);
+	list->setObjectName("ignoredApplicationsChoices");
+	list->setAccessibleName(tr("Running applications to ignore"));
+	list->setSelectionMode(QAbstractItemView::SingleSelection);
+	list->setTextElideMode(Qt::ElideMiddle);
+	list->setIconSize(QSize(18, 18));
+	layout->addWidget(list, 1);
+	auto *saveHint = new QLabel(tr("Use Save changes in the settings window to apply this list."), picker);
+	saveHint->setWordWrap(true);
+	saveHint->setProperty("secondaryText", true);
+	layout->addWidget(saveHint);
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, picker);
+	auto *use = buttons->button(QDialogButtonBox::Ok);
+	use->setText(tr("Use selection"));
+	use->setEnabled(false);
+	layout->addWidget(buttons);
+	connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
+	connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, current, chosen] {
+		if (!picker->parentWidget() || !picker->parentWidget()->isVisible())
+			return;
+		auto names = current;
+		for (int row = 0; row < list->count(); ++row) {
+			const auto *item = list->item(row);
+			for (int i = names.size() - 1; i >= 0; --i)
+				if (gameExecutableKey(names[i]) == gameExecutableKey(item->text()))
+					names.removeAt(i);
+			if (item->checkState() == Qt::Checked)
+				names.append(item->text());
+		}
+		picker->accept();
+		chosen(names);
+	});
+	new DialogTextSizer(picker, {help, status, saveHint}, list);
+	const QPointer<QDialog> guard(picker);
+	const auto iconProgram = editorProbe_->program();
+	scanApplications(picker, [guard, list, status, use, current, iconProgram](const GameSnapshot &snapshot) {
+		if (!guard || !guard->parentWidget() || !guard->parentWidget()->isVisible())
+			return;
+		const auto choices = applicationChoices(snapshot);
+		for (const auto &process : choices) {
+			auto *item = new QListWidgetItem(applicationIcon(process.executable), process.executable, list);
+			item->setToolTip("<qt>" + process.executable.toHtmlEscaped() + "</qt>");
+			const auto key = gameExecutableKey(process.executable);
+			const bool ignored = std::any_of(current.cbegin(), current.cend(), [&key](const QString &name) {
+				return gameExecutableKey(name) == key;
+			});
+			item->setCheckState(ignored ? Qt::Checked : Qt::Unchecked);
+		}
+		status->setText(
+			!snapshot.supported
+				? tr("Couldn't read running applications. You can add an application by executable name later.")
+			: choices.isEmpty()
+				? tr("No selectable apps are running. You can add an application by executable name later.")
+			: current.isEmpty() ? tr("Nothing is selected automatically.")
+					    : tr("Saved apps that aren't running stay in your list."));
+		use->setEnabled(true);
+		loadApplicationIcons(guard.data(), iconProgram, choices,
+				     [list](int index, const QIcon &icon) { list->item(index)->setIcon(icon); });
+	});
+	picker->open();
+}
+
+void FolderDock::pickApplication(QDialog *parent, const QString &initial, bool ignore,
+				 std::function<void(const QString &)> chosen)
+{
+	auto *picker = new QDialog(parent);
+	picker->setObjectName(ignore ? "ignoredApplicationPicker" : "runningGamePicker");
+	PluginUi::apply(picker, PluginUi::appearance(this));
+	picker->setWindowTitle(ignore ? tr("Ignore an application") : tr("Link a running game"));
+	picker->setAttribute(Qt::WA_DeleteOnClose);
+	picker->resize(480, 180);
+	auto *layout = new QVBoxLayout(picker);
+	auto *help = new QLabel(
+		ignore ? tr("Choose a running application or type its executable filename, such as browser.exe.")
+		       : tr("Choose the game, not its launcher. Can't find it? Enter its executable filename in the Linked game field."),
+		picker);
+	help->setWordWrap(true);
+	layout->addWidget(help);
+	auto *list = new QComboBox(picker);
+	list->setObjectName("runningGameList");
+	list->setAccessibleName(ignore ? tr("Application executable to ignore") : tr("Running game executable"));
+	list->setEditable(true);
+	list->setInsertPolicy(QComboBox::NoInsert);
+	list->setMinimumContentsLength(28);
+	list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+	list->setMaxVisibleItems(12);
+	list->setIconSize(QSize(18, 18));
+	list->view()->setTextElideMode(Qt::ElideMiddle);
+	list->lineEdit()->setPlaceholderText(tr("Loading running applications…"));
+	list->completer()->setCaseSensitivity(Qt::CaseInsensitive);
+	list->setEnabled(false);
+	layout->addWidget(list);
+	QLabel *validation = nullptr;
+	if (ignore) {
+		validation = new QLabel(tr("Enter the executable name without a folder path."), picker);
+		validation->setObjectName("ignoredApplicationValidation");
+		validation->setProperty("secondaryText", true);
+		validation->setWordWrap(true);
+		auto policy = validation->sizePolicy();
+		policy.setRetainSizeWhenHidden(true);
+		validation->setSizePolicy(policy);
+		validation->hide();
+		layout->addWidget(validation);
+		new DialogTextSizer(picker, {help, validation}, nullptr);
+	}
+	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, picker);
+	auto *link = buttons->button(QDialogButtonBox::Ok);
+	link->setText(ignore ? tr("Ignore application") : tr("Link game"));
+	link->setEnabled(false);
+	layout->addWidget(buttons);
+	connect(list, &QComboBox::currentTextChanged, picker, [list, link, ignore, validation](const QString &text) {
+		link->setEnabled(ignore ? validGameExecutable(text.trimmed())
+					: list->findText(text, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
+		if (validation) {
+			const bool invalid = !text.trimmed().isEmpty() && !validGameExecutable(text.trimmed());
+			const bool announce = invalid && validation->isHidden();
+			validation->setVisible(invalid);
+			list->setAccessibleDescription(invalid ? validation->text() : QString());
+			if (announce) {
+				QAccessibleEvent event(validation, QAccessible::Alert);
+				QAccessible::updateAccessibility(&event);
+			}
+		}
+	});
+	connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
+	connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, ignore, chosen] {
+		const auto name = list->currentText().trimmed();
+		if (!picker->parentWidget() || !picker->parentWidget()->isVisible() ||
+		    (ignore ? !validGameExecutable(name)
+			    : list->findText(name, Qt::MatchExactly | Qt::MatchCaseSensitive) < 0))
+			return;
+		picker->accept();
+		chosen(name);
+	});
+	const QPointer<QDialog> guard(picker);
+	const auto iconProgram = editorProbe_->program();
+	const auto populate = [guard, list, help, link, initial, ignore, iconProgram](const GameSnapshot &snapshot) {
+		if (!guard || (guard->parentWidget() && !guard->parentWidget()->isVisible()))
+			return;
+		const auto choices = applicationChoices(snapshot);
+		int selected = -1;
+		for (const auto &process : choices) {
+			list->addItem(applicationIcon(process.executable), process.executable);
+			list->setItemData(list->count() - 1, "<qt>" + process.executable.toHtmlEscaped() + "</qt>",
+					  Qt::ToolTipRole);
+			if ((!initial.isEmpty() &&
+			     gameExecutableKey(initial) == gameExecutableKey(process.executable)) ||
+			    (selected < 0 && process.foreground))
+				selected = list->count() - 1;
+		}
+		if (list->count() == 1)
+			selected = 0;
+		list->setEnabled(ignore || list->count() > 0);
+		list->lineEdit()->setPlaceholderText(tr("Type to find a running application…"));
+		list->setCurrentIndex(selected);
+		if (selected < 0)
+			list->clearEditText();
+		link->setEnabled(
+			ignore ? validGameExecutable(list->currentText().trimmed())
+			       : list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
+		if (choices.isEmpty() && !ignore)
+			help->setText(tr(
+				"No selectable applications found. Start the game and reopen this picker, or enter its executable filename in the Linked game field."));
+		loadApplicationIcons(guard.data(), iconProgram, choices,
+				     [list](int index, const QIcon &icon) { list->setItemIcon(index, icon); });
+	};
+	scanApplications(picker, populate);
+	picker->open();
+}
+
 void FolderDock::editPresets()
 {
 	if (editor_ || picker_ || operation_ != Operation::Idle)
@@ -295,6 +631,172 @@ void FolderDock::editPresets()
 		tr("Link the game executable, not its launcher. You can also type the executable filename directly."));
 	auto *filenamePanel =
 		new FilenameWorkspace(inspector, filenameSettings_, static_cast<int>(filenameMode_), dialog);
+	filenamePanel->setFolderContext(path_->text(), obsFolders_.value(obsFolderKey_).toString());
+	connect(filenamePanel, &FilenameWorkspace::ignoredApplicationsRequested, dialog, [this, dialog, filenamePanel] {
+		const bool firstUse = !filenamePanel->snapshot().ignoredApplicationsConfigured;
+		auto *manager = new QDialog(dialog);
+		manager->setObjectName("ignoredApplicationsEditor");
+		manager->setAttribute(Qt::WA_DeleteOnClose);
+		manager->setWindowTitle(tr("Ignored applications"));
+		PluginUi::apply(manager, PluginUi::appearance(this));
+		manager->resize(500, 380);
+		auto *layout = new QVBoxLayout(manager);
+		auto *help = new QLabel(
+			tr("Auto skips these apps when choosing presets, folders, and game names. Manual presets still work."),
+			manager);
+		help->setWordWrap(true);
+		layout->addWidget(help);
+		auto *content = new QStackedWidget(manager);
+		auto *list = new QListWidget(content);
+		list->setObjectName("ignoredApplicationsList");
+		list->setAccessibleName(tr("Ignored application executables"));
+		list->setTextElideMode(Qt::ElideMiddle);
+		list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+		list->setIconSize(QSize(18, 18));
+		content->addWidget(list);
+		auto *empty = new QLabel(
+			tr("No applications are ignored.\nAdd an app or choose from running applications."), content);
+		empty->setObjectName("ignoredApplicationsEmpty");
+		empty->setWordWrap(true);
+		empty->setAlignment(Qt::AlignCenter);
+		content->addWidget(empty);
+		layout->addWidget(content, 1);
+		const auto appIcons = std::make_shared<QHash<QString, QIcon>>();
+		const auto discoverIcons = [this, manager, list, appIcons] {
+			const QPointer<QDialog> guard(manager);
+			const auto program = editorProbe_->program();
+			scanApplications(manager, [guard, list, appIcons, program](const GameSnapshot &snapshot) {
+				if (!guard || !guard->isVisible())
+					return;
+				auto choices = applicationChoices(snapshot);
+				QSet<QString> ignored;
+				for (int row = 0; row < list->count(); ++row)
+					ignored.insert(gameExecutableKey(list->item(row)->text()));
+				choices.erase(std::remove_if(choices.begin(), choices.end(),
+							     [&ignored](const RunningGame &process) {
+								     return !ignored.contains(
+									     gameExecutableKey(process.executable));
+							     }),
+					      choices.end());
+				const auto apply = [list, appIcons](const QString &key, const QIcon &icon) {
+					appIcons->insert(key, icon);
+					for (int row = 0; row < list->count(); ++row)
+						if (gameExecutableKey(list->item(row)->text()) == key)
+							list->item(row)->setIcon(icon);
+				};
+				for (const auto &process : choices)
+					if (!appIcons->contains(gameExecutableKey(process.executable)))
+						apply(gameExecutableKey(process.executable),
+						      applicationIcon(process.executable));
+				loadApplicationIcons(guard.data(), program, choices,
+						     [choices, apply](int index, const QIcon &icon) {
+							     apply(gameExecutableKey(choices[index].executable), icon);
+						     });
+			});
+		};
+		const auto refresh = [list, filenamePanel, content, empty, appIcons, discoverIcons,
+				      manager](const QString &selected = QString()) {
+			list->clear();
+			list->addItems(filenamePanel->ignoredApplications());
+			list->sortItems();
+			content->setCurrentWidget(list->count() ? static_cast<QWidget *>(list)
+								: static_cast<QWidget *>(empty));
+			for (int row = 0; row < list->count(); ++row) {
+				auto *item = list->item(row);
+				item->setIcon(appIcons->value(gameExecutableKey(item->text()),
+							      applicationIcon(item->text())));
+				item->setToolTip(item->text());
+				if (gameExecutableKey(item->text()) == gameExecutableKey(selected)) {
+					list->setCurrentItem(item);
+					list->scrollToItem(item);
+					QTimer::singleShot(0, manager,
+							   [list] { list->setFocus(Qt::OtherFocusReason); });
+				}
+			}
+			if (!selected.isEmpty() && !appIcons->contains(gameExecutableKey(selected)))
+				discoverIcons();
+		};
+		refresh();
+		auto *actions = new QHBoxLayout;
+		auto *add = new PluginUi::StableButton(tr("Add application…"), manager);
+		add->setObjectName("addIgnoredApplication");
+		DockIcons::set(add, DockIcons::Plus);
+		auto *remove = new PluginUi::StableButton(tr("Remove selected"), manager);
+		remove->setObjectName("removeIgnoredApplication");
+		remove->setEnabled(false);
+		actions->addWidget(add);
+		actions->addWidget(remove);
+		actions->addStretch();
+		layout->addLayout(actions);
+		connect(list, &QListWidget::itemSelectionChanged, manager,
+			[list, remove] { remove->setEnabled(!list->selectedItems().isEmpty()); });
+		connect(list->model(), &QAbstractItemModel::modelReset, manager,
+			[remove] { remove->setEnabled(false); });
+		connect(add, &QPushButton::clicked, manager, [this, manager, filenamePanel, refresh] {
+			pickApplication(manager, {}, true, [filenamePanel, refresh](const QString &name) {
+				auto names = filenamePanel->ignoredApplications();
+				for (const auto &existing : names)
+					if (gameExecutableKey(existing) == gameExecutableKey(name)) {
+						refresh(existing);
+						return;
+					}
+				names.append(name);
+				filenamePanel->setIgnoredApplications(names);
+				refresh(name);
+			});
+		});
+		connect(remove, &QPushButton::clicked, manager, [list, filenamePanel, refresh] {
+			const auto row = list->currentRow();
+			auto names = filenamePanel->ignoredApplications();
+			for (const auto *item : list->selectedItems())
+				names.removeAll(item->text());
+			filenamePanel->setIgnoredApplications(names);
+			refresh();
+			if (list->count()) {
+				list->setCurrentRow(qBound(0, row, list->count() - 1));
+				list->setFocus(Qt::OtherFocusReason);
+			}
+		});
+		auto *saveHint = new QLabel(tr("Use Save changes in the settings window to apply this list."), manager);
+		saveHint->setObjectName("ignoredApplicationsSaveHint");
+		saveHint->setProperty("secondaryText", true);
+		saveHint->setWordWrap(true);
+		layout->addWidget(saveHint);
+		auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, manager);
+		auto *choose = buttons->addButton(tr("Choose running applications…"), QDialogButtonBox::ActionRole);
+		choose->setObjectName("chooseIgnoredApplications");
+		connect(choose, &QPushButton::clicked, manager, [this, manager, filenamePanel, refresh] {
+			pickIgnoredApplications(manager, filenamePanel->ignoredApplications(),
+						[filenamePanel, refresh](const QStringList &names) {
+							filenamePanel->setIgnoredApplications(names);
+							refresh();
+						});
+		});
+		connect(buttons, &QDialogButtonBox::rejected, manager, &QDialog::reject);
+		layout->addWidget(buttons);
+		new DialogTextSizer(manager, {help, saveHint}, list);
+		manager->open();
+		if (list->count())
+			discoverIcons();
+		if (firstUse) {
+			pickIgnoredApplications(manager, filenamePanel->ignoredApplications(),
+						[filenamePanel, refresh, discoverIcons](const QStringList &names) {
+							filenamePanel->setIgnoredApplications(names);
+							refresh();
+							if (!names.isEmpty())
+								discoverIcons();
+						});
+			auto *selection = manager->findChild<QDialog *>("ignoredApplicationsSelection");
+			connect(selection, &QDialog::finished, manager, [manager, list, add] {
+				QTimer::singleShot(0, manager, [list, add] {
+					if (list->isVisible())
+						list->setFocus(Qt::OtherFocusReason);
+					else
+						add->setFocus(Qt::OtherFocusReason);
+				});
+			});
+		}
+	});
 	inspector->setGlobalWidget(filenamePanel);
 	filenamePanel->setUnmatchedExpanded(unmatchedExpanded_);
 	connect(filenamePanel, &FilenameWorkspace::disclosureChanged, dialog,
@@ -320,140 +822,10 @@ void FolderDock::editPresets()
 		if (row < 0)
 			return;
 		const QPersistentModelIndex cell(inspector->model()->index(row, 2));
-		auto *picker = new QDialog(dialog);
-		picker->setObjectName("runningGamePicker");
-		PluginUi::apply(picker, PluginUi::appearance(this));
-		picker->setWindowTitle(tr("Link a running game"));
-		picker->setAttribute(Qt::WA_DeleteOnClose);
-		picker->resize(480, 180);
-		auto *layout = new QVBoxLayout(picker);
-		auto *help = new QLabel(
-			tr("Choose the game, not its launcher. Can't find it? Enter its executable filename in the Linked game field."),
-			picker);
-		help->setWordWrap(true);
-		layout->addWidget(help);
-		auto *list = new QComboBox(picker);
-		list->setObjectName("runningGameList");
-		list->setAccessibleName(tr("Running game executable"));
-		list->setEditable(true);
-		list->setInsertPolicy(QComboBox::NoInsert);
-		list->setMinimumContentsLength(28);
-		list->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-		list->setMaxVisibleItems(12);
-		list->setIconSize(QSize(18, 18));
-		list->view()->setTextElideMode(Qt::ElideMiddle);
-		list->lineEdit()->setPlaceholderText(tr("Loading running applications…"));
-		list->completer()->setCaseSensitivity(Qt::CaseInsensitive);
-		list->setEnabled(false);
-		layout->addWidget(list);
-		auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, picker);
-		auto *link = buttons->button(QDialogButtonBox::Ok);
-		link->setText(tr("Link game"));
-		link->setEnabled(false);
-		layout->addWidget(buttons);
-		connect(list, &QComboBox::currentTextChanged, picker, [list, link](const QString &text) {
-			link->setEnabled(list->findText(text, Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
+		pickApplication(dialog, cell.data().toString(), false, [inspector, cell](const QString &name) {
+			if (cell.isValid())
+				inspector->model()->setData(cell, name);
 		});
-		connect(buttons, &QDialogButtonBox::rejected, picker, &QDialog::reject);
-		connect(buttons, &QDialogButtonBox::accepted, picker, [picker, list, inspector, cell] {
-			if (!cell.isValid() ||
-			    list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) < 0)
-				return;
-			inspector->model()->setData(
-				cell, list->itemText(list->findText(list->currentText(),
-								    Qt::MatchExactly | Qt::MatchCaseSensitive)));
-			picker->accept();
-		});
-		const QPointer<QDialog> guard(picker);
-		const auto iconProgram = editorProbe_->program();
-		const auto populate = [guard, list, help, link, cell, iconProgram](const GameSnapshot &snapshot) {
-			if (!guard || (guard->parentWidget() && !guard->parentWidget()->isVisible()))
-				return;
-			QHash<QString, RunningGame> applications;
-			for (const auto &process : snapshot.processes) {
-				if (!selectableGameApplication(process))
-					continue;
-				const auto key = gameExecutableKey(process.executable);
-				if (!applications.contains(key) || process.foreground)
-					applications.insert(key, process);
-			}
-			auto keys = applications.keys();
-			keys.sort(Qt::CaseInsensitive);
-#ifdef Q_OS_WIN
-			QList<QPair<int, QString>> iconRequests;
-#endif
-			int selected = -1;
-			for (const auto &key : keys) {
-				const auto process = applications.value(key);
-				QIcon icon;
-#ifndef Q_OS_WIN
-				icon = QIcon::fromTheme(QFileInfo(process.executable).baseName());
-#endif
-				if (icon.isNull())
-					icon = DockIcons::icon(DockIcons::Gamepad);
-				list->addItem(icon, process.executable);
-#ifdef Q_OS_WIN
-				if (!process.imagePath.isEmpty())
-					iconRequests.append({list->count() - 1, process.imagePath});
-#endif
-				list->setItemData(list->count() - 1,
-						  "<qt>" + process.executable.toHtmlEscaped() + "</qt>",
-						  Qt::ToolTipRole);
-				if ((cell.isValid() && gameExecutableKey(cell.data().toString()) == key) ||
-				    (selected < 0 && process.foreground))
-					selected = list->count() - 1;
-			}
-			if (list->count() == 1)
-				selected = 0;
-			list->setEnabled(list->count() > 0);
-			list->lineEdit()->setPlaceholderText(tr("Type to find a running application…"));
-			list->setCurrentIndex(selected);
-			if (selected < 0)
-				list->clearEditText();
-			link->setEnabled(
-				list->findText(list->currentText(), Qt::MatchExactly | Qt::MatchCaseSensitive) >= 0);
-			if (keys.isEmpty())
-				help->setText(tr(
-					"No selectable applications found. Start the game and reopen this picker, or enter its executable filename in the Linked game field."));
-#ifdef Q_OS_WIN
-			// Shell icon lookup may touch disconnected paths; only the bounded helper performs it.
-			auto *icons = new FilesystemProbe(guard.data(), iconProgram);
-			QObject::connect(guard.data(), &QDialog::finished, icons, [icons] { icons->cancel(); });
-			if (auto *parentDialog = qobject_cast<QDialog *>(guard->parentWidget()))
-				QObject::connect(parentDialog, &QDialog::finished, icons, [icons] { icons->cancel(); });
-			auto next = std::make_shared<std::function<void(int)>>();
-			const std::weak_ptr<std::function<void(int)>> weak = next;
-			*next = [guard, list, icons, iconRequests, weak](int index) {
-				if (!guard || index >= iconRequests.size())
-					return;
-				const auto entry = iconRequests[index];
-				auto continuation = weak.lock();
-				icons->request({entry.second, false, false, false, {}, true},
-					       [guard, list, entry, index, continuation](FolderHealth result) {
-						       if (!guard)
-							       return;
-						       QPixmap pixmap;
-						       if (result.accessible &&
-							   pixmap.loadFromData(result.iconPng, "PNG"))
-							       list->setItemIcon(entry.first, QIcon(pixmap));
-						       if (continuation)
-							       (*continuation)(index + 1);
-					       });
-			};
-			(*next)(0);
-#else
-			Q_UNUSED(iconProgram);
-#endif
-		};
-		if (gameProbe_)
-			populate(gameProbe_());
-		else
-			gamePool_.start([this, populate] {
-				const auto snapshot = runningGames(true);
-				QMetaObject::invokeMethod(
-					this, [populate, snapshot] { populate(snapshot); }, Qt::QueuedConnection);
-			});
-		picker->open();
 	});
 	connect(browse, &QPushButton::clicked, dialog, [dialog, inspector] {
 		const int row = inspector->currentRow();
@@ -539,10 +911,23 @@ void FolderDock::editPresets()
 	auto baseline = std::make_shared<QList<QStringList>>(snapshot());
 	auto baselineMode = std::make_shared<int>(filenamePanel->mode());
 	auto baselineNaming = std::make_shared<QByteArray>(filenamePanel->snapshot().encode());
-	dialog->hasUnsavedChanges = [snapshot, baseline, baselineMode, baselineNaming, filenamePanel] {
-		return snapshot() != *baseline || filenamePanel->mode() != *baselineMode ||
-		       filenamePanel->snapshot().encode() != *baselineNaming;
+	const auto dirtyCheck =
+		std::make_shared<DraftStateCache>([snapshot, baseline, baselineMode, baselineNaming, filenamePanel] {
+			return snapshot() != *baseline || filenamePanel->mode() != *baselineMode ||
+			       filenamePanel->snapshot().encode() != *baselineNaming;
+		});
+	dialog->hasUnsavedChanges = [dirtyCheck] {
+		return dirtyCheck->dirty();
 	};
+	const auto invalidateDraft = [dirtyCheck] {
+		dirtyCheck->invalidate();
+	};
+	connect(filenamePanel, &FilenameWorkspace::changed, dialog, invalidateDraft);
+	connect(inspector->model(), &QAbstractItemModel::rowsInserted, dialog, invalidateDraft);
+	connect(inspector->model(), &QAbstractItemModel::rowsRemoved, dialog, invalidateDraft);
+	connect(inspector->model(), &QAbstractItemModel::rowsMoved, dialog, invalidateDraft);
+	connect(inspector->model(), &QAbstractItemModel::modelReset, dialog, invalidateDraft);
+	connect(inspector->model(), &QAbstractItemModel::layoutChanged, dialog, invalidateDraft);
 	auto updateActive = [this, inspector] {
 		auto *config = obs_frontend_get_profile_config();
 		QString active;
@@ -574,7 +959,13 @@ void FolderDock::editPresets()
 		selectionChanged();
 		updateActive();
 		const bool busy = dialog->property("savingPresets").toBool() || operation_ != Operation::Idle;
-		buttons->button(QDialogButtonBox::Save)->setEnabled(dialog->hasUnsavedChanges() && !busy);
+		const bool dirty = dialog->hasUnsavedChanges();
+		buttons->button(QDialogButtonBox::Save)->setEnabled(dirty && !busy);
+		buttons->button(QDialogButtonBox::Cancel)->setText(dirty ? tr("Cancel") : tr("Close"));
+		buttons->button(QDialogButtonBox::Cancel)
+			->setMinimumWidth(qMax(dialog->fontMetrics().horizontalAdvance(tr("Cancel")),
+					       dialog->fontMetrics().horizontalAdvance(tr("Close"))) +
+					  28);
 		const auto row = inspector->currentRow();
 		const auto name = row >= 0 && inspector->item(row, 0) ? inspector->item(row, 0)->text() : QString();
 		saveUse->setText(tr("Use %1 and close").arg(QString(name).replace("&", "&&")));
@@ -585,6 +976,9 @@ void FolderDock::editPresets()
 	connect(inspector->model(), &QStandardItemModel::itemChanged, dialog, updateActions);
 	connect(inspector, &PresetInspector::selectionChanged, dialog, updateActions);
 	connect(filenamePanel, &FilenameWorkspace::changed, dialog, updateActions);
+	connect(inspector->model(), &QAbstractItemModel::rowsInserted, dialog, updateActions);
+	connect(inspector->model(), &QAbstractItemModel::rowsRemoved, dialog, updateActions);
+	connect(inspector->model(), &QAbstractItemModel::modelReset, dialog, updateActions);
 	auto finishActivation = [this, dialog, inspector] {
 		if (!dialog->property("activatingPreset").toBool() || operation_ != Operation::Idle)
 			return;
@@ -598,6 +992,7 @@ void FolderDock::editPresets()
 	activeTimer->setObjectName("activePresetPoll");
 	activeTimer->setInterval(200);
 	connect(activeTimer, &QTimer::timeout, dialog, [this, filenamePanel, updateActions, finishActivation] {
+		filenamePanel->setFolderContext(path_->text(), obsFolders_.value(obsFolderKey_).toString());
 		filenamePanel->setDetectedExecutable(now() - fallbackObservedAt_ <= 6000 ? fallbackExecutable_
 											 : QString());
 		updateActions();
@@ -612,8 +1007,8 @@ void FolderDock::editPresets()
 		QAccessibleEvent event(error, QAccessible::Alert);
 		QAccessible::updateAccessibility(&event);
 	};
-	const auto save = [this, dialog, inspector, reportError, baseline, baselineMode, baselineNaming, snapshot,
-			   filenamePanel, updateActions, finishActivation](bool activateSelected) {
+	const auto save = [this, dialog, inspector, reportError, baseline, baselineMode, baselineNaming, dirtyCheck,
+			   snapshot, filenamePanel, updateActions, finishActivation](bool activateSelected) {
 		const int selectedRow = inspector->currentRow();
 		const auto draftMode = filenameNamingModeFromValue(filenamePanel->mode());
 		const auto draftNaming = filenamePanel->snapshot();
@@ -697,7 +1092,8 @@ void FolderDock::editPresets()
 		};
 		auto finish = [this, guard, inspector, reportError, entries, bindings, gameEntries, labelEntries,
 			       activateSelected, selectedRow, revision, generation, valid, baseline, baselineMode,
-			       baselineNaming, draftNaming, snapshot, draftMode, updateActions, finishActivation] {
+			       baselineNaming, dirtyCheck, draftNaming, snapshot, draftMode, updateActions,
+			       finishActivation] {
 			if (!valid())
 				return;
 			auto *dialog = guard.data();
@@ -722,6 +1118,9 @@ void FolderDock::editPresets()
 			games_ = gameEntries;
 			filenameLabels_ = labelEntries;
 			filenameSettings_ = draftNaming;
+			fallbackExecutable_.clear();
+			fallbackObservedAt_ = 0;
+			updateReplayFilename();
 			gameApplied_.clear();
 			gameCandidate_.clear();
 			volumes_ = *bindings;
@@ -740,6 +1139,7 @@ void FolderDock::editPresets()
 			*baseline = snapshot();
 			*baselineMode = static_cast<int>(filenameMode_);
 			*baselineNaming = filenameSettings_.encode();
+			dirtyCheck->invalidate();
 			updateLocations();
 			updateActions();
 			if (activateSelected && selectedRow >= 0) {
@@ -759,8 +1159,10 @@ void FolderDock::editPresets()
 			actions->button(QDialogButtonBox::Cancel)->setEnabled(true);
 
 		auto probeEntries = entries;
-		if (draftNaming.unmatchedCustomFolder)
-			probeEntries.append({tr("Without a preset"), draftNaming.unmatchedFolder});
+		if (draftNaming.unmatchedCustomFolder || draftNaming.unmatchedGameFolders)
+			probeEntries.append({tr("Without a preset"), draftNaming.unmatchedGameFolders
+									     ? draftNaming.unmatchedGameParent
+									     : draftNaming.unmatchedFolder});
 		auto next = std::make_shared<std::function<void(int)>>();
 		const std::weak_ptr<std::function<void(int)>> weak = next;
 		*next = [this, guard, inspector, reportError, entries, probeEntries, bindings, finish, revision,
@@ -773,9 +1175,13 @@ void FolderDock::editPresets()
 			}
 			const auto entry = probeEntries[row];
 			const bool unmatched = row >= entries.size();
-			bool known = unmatched && filenameSettings_.unmatchedCustomFolder &&
-				     normalizedFolder(filenameSettings_.unmatchedFolder) ==
-					     normalizedFolder(entry.second);
+			bool known =
+				unmatched &&
+				(filenameSettings_.unmatchedCustomFolder || filenameSettings_.unmatchedGameFolders) &&
+				normalizedFolder(filenameSettings_.unmatchedGameFolders
+							 ? filenameSettings_.unmatchedGameParent
+							 : filenameSettings_.unmatchedFolder) ==
+					normalizedFolder(entry.second);
 			for (const auto &existing : locations_)
 				if (existing.second == entry.second)
 					known = true;

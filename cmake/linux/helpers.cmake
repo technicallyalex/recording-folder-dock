@@ -4,13 +4,8 @@ include_guard(GLOBAL)
 
 include(helpers_common)
 
-# OBS 33 uses distinct data paths for native installs and Flatpak extensions.
-option(OBS_FLATPAK_LAYOUT "Install to OBS 33 Flatpak extension paths" OFF)
-if(OBS_FLATPAK_LAYOUT)
-  set(_plugin_data_root "${CMAKE_INSTALL_DATAROOTDIR}/obs-modules/plugins")
-else()
-  set(_plugin_data_root "${CMAKE_INSTALL_DATAROOTDIR}/obs/obs-modules/plugins")
-endif()
+# OBS 33's native and Flatpak loaders both include obs/ in the plugin data path.
+set(_plugin_data_root "${CMAKE_INSTALL_DATAROOTDIR}/obs/obs-modules/plugins")
 
 # set_target_properties_plugin: Set target properties for use in obs-studio
 function(set_target_properties_plugin target)

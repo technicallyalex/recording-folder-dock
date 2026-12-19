@@ -24,11 +24,36 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSignalBlocker>
+#include <QStackedWidget>
+#include <QGraphicsOpacityEffect>
 #include <QWidgetAction>
 #include <QKeyEvent>
 #include <functional>
 
 namespace {
+class FilenamePreview final : public QLabel {
+public:
+	using QLabel::QLabel;
+	QSize sizeHint() const override { return QSize(0, fontMetrics().height()); }
+	QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter painter(this);
+		style()->drawItemText(&painter, contentsRect(), alignment(), palette(), isEnabled(),
+				      fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width()),
+				      QPalette::WindowText);
+	}
+};
+
+void retainHiddenSpace(QWidget *widget)
+{
+	auto policy = widget->sizePolicy();
+	policy.setRetainSizeWhenHidden(true);
+	widget->setSizePolicy(policy);
+}
+
 QString uiText(const char *s)
 {
 	return QCoreApplication::translate("FolderDock", s);
@@ -209,7 +234,9 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 	unmatchedDisclosure_->setText(uiText("Without a preset"));
 	unmatchedDisclosure_->setCheckable(true);
 	unmatchedDisclosure_->setChecked(true);
-	unmatchedDisclosure_->setArrowType(Qt::DownArrow);
+	unmatchedDisclosure_->setProperty("rfdIcon", int(DockIcons::ChevronDown));
+	unmatchedDisclosure_->setIcon(DockIcons::icon(DockIcons::ChevronDown, unmatchedDisclosure_->palette()));
+	unmatchedDisclosure_->setIconSize(QSize(14, 14));
 	unmatchedDisclosure_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
 	unmatchedDisclosure_->setToolTip(uiText(
 		"Show or hide settings for folders without a preset. These settings keep applying when collapsed."));
@@ -226,10 +253,12 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 	unmatchedLayout->setContentsMargins(0, 0, 0, 0);
 	connect(unmatchedDisclosure_, &QToolButton::toggled, this, [this](bool expanded) {
 		unmatchedBody_->setVisible(expanded);
-		unmatchedDisclosure_->setArrowType(expanded ? Qt::DownArrow : Qt::RightArrow);
+		const auto icon = expanded ? DockIcons::ChevronDown : DockIcons::ChevronRight;
+		unmatchedDisclosure_->setProperty("rfdIcon", int(icon));
+		unmatchedDisclosure_->setIcon(DockIcons::icon(icon, unmatchedDisclosure_->palette()));
 		emit disclosureChanged(expanded);
 	});
-	unmatchedLayout->setColumnStretch(1, 1);
+	unmatchedLayout->setColumnStretch(2, 1);
 	unmatchedLayout->setSpacing(5);
 	if (!state_.unmatchedConfigured) {
 		state_.unmatchedConfigured = true;
@@ -242,34 +271,68 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 	unmatchedFolderSource_->addItem(uiText("Keep current folder"), "current");
 	unmatchedFolderSource_->addItem(uiText("Use OBS recording folder"), "obs");
 	unmatchedFolderSource_->addItem(uiText("Custom path"), "custom");
-	unmatchedFolderSource_->setCurrentIndex(unmatchedFolderSource_->findData(state_.unmatchedCustomFolder ? "custom"
-										 : state_.unmatchedKeepCurrent
-											 ? "current"
-											 : "obs"));
-	unmatchedFolderSource_->setToolTip(uiText(
-		"Keep current folder makes no change. OBS uses the profile recording folder remembered before plugin switches. Custom path uses the path below. OBS and Custom routing require Auto and a detected game without a linked preset."));
+	unmatchedFolderSource_->addItem(uiText("Create a folder per game"), "game");
+	unmatchedFolderSource_->setCurrentIndex(
+		unmatchedFolderSource_->findData(state_.unmatchedGameFolders    ? "game"
+						 : state_.unmatchedCustomFolder ? "custom"
+						 : state_.unmatchedKeepCurrent  ? "current"
+										: "obs"));
+	unmatchedFolderSource_->setToolTip(
+		QStringLiteral("<qt>%1</qt>")
+			.arg(uiText("Auto routes games without a linked preset here. Create a folder per game uses a subfolder of the parent path, named after the detected executable. Choosing a folder manually in the dock overrides Auto until the game changes or Auto is toggled.")
+				     .toHtmlEscaped()));
 	folderLabel->setBuddy(unmatchedFolderSource_);
 	unmatchedLayout->addWidget(folderLabel, 0, 0);
 	unmatchedLayout->addWidget(unmatchedFolderSource_, 0, 1);
 	unmatchedFolderRow_ = new QWidget(unmatched);
 	auto *pathRow = new QHBoxLayout(unmatchedFolderRow_);
 	pathRow->setContentsMargins(0, 0, 0, 0);
-	unmatchedFolder_ = new QLineEdit(state_.unmatchedFolder, unmatchedFolderRow_);
+	auto *pathLabels = new QStackedWidget(unmatchedFolderRow_);
+	auto *pathLabel = new QLabel(uiText("Folder path"), pathLabels);
+	auto *parentLabel = new QLabel(uiText("Parent folder"), pathLabels);
+	pathLabels->addWidget(pathLabel);
+	pathLabels->addWidget(parentLabel);
+	pathLabels->setCurrentIndex(state_.unmatchedGameFolders ? 1 : 0);
+	pathRow->addWidget(pathLabels);
+	unmatchedFolder_ = new QLineEdit(
+		state_.unmatchedGameFolders ? state_.unmatchedGameParent : state_.unmatchedFolder, unmatchedFolderRow_);
 	unmatchedFolder_->setObjectName("unmatchedFolderPath");
-	unmatchedFolder_->setAccessibleName(uiText("Folder for games without a preset"));
+	unmatchedFolder_->setAccessibleName(state_.unmatchedGameFolders ? uiText("Parent folder for game folders")
+									: uiText("Folder for games without a preset"));
+	parentLabel->setBuddy(unmatchedFolder_);
+	pathLabel->setBuddy(unmatchedFolder_);
 	unmatchedFolder_->setPlaceholderText(uiText("Full folder path"));
 	auto *browseFolder = new PluginUi::StableButton(uiText("Choose…"), unmatchedFolderRow_);
 	browseFolder->setObjectName("chooseUnmatchedFolder");
 	DockIcons::set(browseFolder, DockIcons::Choose);
 	pathRow->addWidget(unmatchedFolder_, 1);
 	pathRow->addWidget(browseFolder);
-	unmatchedLayout->addWidget(unmatchedFolderRow_, 1, 0, 1, 2);
-	unmatchedFolderRow_->setVisible(state_.unmatchedCustomFolder);
-	connect(unmatchedFolderSource_, &QComboBox::currentIndexChanged, this, [this] {
-		unmatchedFolderRow_->setVisible(unmatchedFolderSource_->currentData() == "custom");
+	retainHiddenSpace(unmatchedFolderRow_);
+	unmatchedLayout->addWidget(unmatchedFolderRow_, 0, 2);
+	unmatchedFolderRow_->setEnabled(state_.unmatchedCustomFolder || state_.unmatchedGameFolders);
+	auto *pathOpacity = new QGraphicsOpacityEffect(unmatchedFolderRow_);
+	pathOpacity->setOpacity(unmatchedFolderRow_->isEnabled() ? 1.0 : 0.55);
+	unmatchedFolderRow_->setGraphicsEffect(pathOpacity);
+	unmatchedFolder_->setPlaceholderText(state_.unmatchedGameFolders ? uiText("Parent folder path")
+									 : uiText("Full folder path"));
+	connect(unmatchedFolderSource_, &QComboBox::currentIndexChanged, this, [this, pathLabels, pathOpacity] {
+		const bool game = unmatchedFolderSource_->currentData() == "game";
+		pathLabels->setCurrentIndex(game ? 1 : 0);
+		unmatchedFolderRow_->setEnabled(game || unmatchedFolderSource_->currentData() == "custom");
+		pathOpacity->setOpacity(unmatchedFolderRow_->isEnabled() ? 1.0 : 0.55);
+		refreshFolderPath();
+		unmatchedFolder_->setPlaceholderText(game ? uiText("Parent folder path") : uiText("Full folder path"));
+		unmatchedFolder_->setAccessibleName(game ? uiText("Parent folder for game folders")
+							 : uiText("Folder for games without a preset"));
 		emit changed();
 	});
-	connect(unmatchedFolder_, &QLineEdit::textChanged, this, [this] { emit changed(); });
+	connect(unmatchedFolder_, &QLineEdit::textChanged, this, [this] {
+		if (unmatchedFolderSource_->currentData() == "game")
+			state_.unmatchedGameParent = unmatchedFolder_->text().trimmed();
+		else if (unmatchedFolderSource_->currentData() == "custom")
+			state_.unmatchedFolder = unmatchedFolder_->text().trimmed();
+		emit changed();
+	});
 	connect(browseFolder, &QPushButton::clicked, this, [this] {
 		auto *picker = new QFileDialog(window(), uiText("Choose folder for games without a preset"),
 					       unmatchedFolder_->text());
@@ -292,8 +355,10 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 		choice->addItem(uiText("Use OBS filename"), "obs");
 		choice->addItem(uiText("Auto — add detected game name"), "auto");
 		choice->addItem(uiText("Custom filename"), "custom");
+		choice->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+		choice->setMinimumWidth(choice->sizeHint().width());
 		caption->setBuddy(choice);
-		const int row = 2 + output * 3;
+		const int row = 1 + output * 2;
 		unmatchedLayout->addWidget(caption, row, 0);
 		unmatchedLayout->addWidget(choice, row, 1);
 		const auto rule = output ? state_.unmatched.replay : state_.unmatched.recording;
@@ -304,14 +369,15 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 		pattern->setAccessibleName(output ? uiText("Replay filename pattern without a preset")
 						  : uiText("Recording filename pattern without a preset"));
 		unmatchedRows_[output] = patternRow(pattern, unmatched);
-		unmatchedLayout->addWidget(unmatchedRows_[output], row + 1, 0, 1, 2);
-		auto *preview = new QLabel(unmatched);
+		retainHiddenSpace(unmatchedRows_[output]);
+		unmatchedLayout->addWidget(unmatchedRows_[output], row, 2);
+		auto *preview = new FilenamePreview(unmatched);
 		unmatchedPreviews_[output] = preview;
 		preview->setObjectName(output ? "unmatchedReplayPreview" : "unmatchedRecordingPreview");
 		preview->setTextFormat(Qt::PlainText);
-		preview->setWordWrap(true);
+		preview->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 		preview->setProperty("secondaryText", true);
-		unmatchedLayout->addWidget(preview, row + 2, 0, 1, 2);
+		unmatchedLayout->addWidget(preview, row + 1, 1, 1, 2);
 		connect(choice, &QComboBox::currentIndexChanged, this, [this, output] {
 			if (unmatchedRules_[output]->currentData() == "custom" &&
 			    unmatchedPatterns_[output]->text().isEmpty())
@@ -325,6 +391,16 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 		});
 	}
 	layout->addWidget(section);
+	auto *autoRow = new QHBoxLayout;
+	autoRow->addWidget(new QLabel(uiText("Auto detection"), this));
+	auto *ignored = new PluginUi::StableButton(uiText("Ignored applications…"), this);
+	ignored->setObjectName("ignoredApplications");
+	ignored->setToolTip(
+		uiText("Choose applications that Auto must not use for folder switching or detected game names."));
+	connect(ignored, &QPushButton::clicked, this, &FilenameWorkspace::ignoredApplicationsRequested);
+	autoRow->addWidget(ignored);
+	autoRow->addStretch();
+	layout->addLayout(autoRow);
 	local_ = new QWidget(inspector);
 	local_->setObjectName("presetFilenameRules");
 	auto *localLayout = new QVBoxLayout(local_);
@@ -337,6 +413,10 @@ FilenameWorkspace::FilenameWorkspace(PresetInspector *inspector, const Filenames
 		caption->setBuddy(rules_[output]);
 		rules_[output]->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 		rules_[output]->setMinimumContentsLength(16);
+		rules_[output]->addItem(uiText("Use OBS filename"), "obs");
+		rules_[output]->addItem(uiText("Add linked game name"), "game");
+		rules_[output]->addItem(uiText("Auto — add detected game name"), "auto");
+		rules_[output]->addItem(uiText("Custom filename"), "custom");
 		auto *ruleRow = new QHBoxLayout;
 		caption->setMinimumWidth(inspector_->fieldLabelWidth());
 		captions_[output] = caption;
@@ -402,9 +482,11 @@ Filenames::Settings FilenameWorkspace::snapshot() const
 {
 	auto result = state_;
 	result.unmatchedConfigured = true;
+	result.unmatchedGameFolders = unmatchedFolderSource_->currentData() == "game";
 	result.unmatchedCustomFolder = unmatchedFolderSource_->currentData() == "custom";
 	result.unmatchedKeepCurrent = unmatchedFolderSource_->currentData() == "current";
-	result.unmatchedFolder = unmatchedFolder_->text().trimmed();
+	result.unmatchedFolder = state_.unmatchedFolder;
+	result.unmatchedGameParent = state_.unmatchedGameParent;
 	result.unmatched = {{unmatchedRules_[0]->currentData().toString(), unmatchedPatterns_[0]->text()},
 			    {unmatchedRules_[1]->currentData().toString(), unmatchedPatterns_[1]->text()}};
 	result.ids.clear();
@@ -426,6 +508,38 @@ void FilenameWorkspace::setDetectedExecutable(const QString &executable)
 	detectedExecutable_ = executable;
 	refresh();
 }
+void FilenameWorkspace::setIgnoredApplications(const QStringList &names)
+{
+	if (state_.ignoredApplications == names && state_.ignoredApplicationsConfigured)
+		return;
+	state_.ignoredApplications = names;
+	state_.ignoredApplicationsConfigured = true;
+	emit changed();
+}
+
+void FilenameWorkspace::setFolderContext(const QString &current, const QString &obs)
+{
+	if (currentFolder_ == current && obsFolder_ == obs)
+		return;
+	currentFolder_ = current;
+	obsFolder_ = obs;
+	if (unmatchedFolderSource_->currentData() == "current" || unmatchedFolderSource_->currentData() == "obs")
+		refreshFolderPath();
+}
+
+void FilenameWorkspace::refreshFolderPath()
+{
+	const auto source = unmatchedFolderSource_->currentData().toString();
+	const QString path = source == "game"     ? state_.unmatchedGameParent
+			     : source == "custom" ? state_.unmatchedFolder
+			     : source == "obs"    ? obsFolder_
+						  : currentFolder_;
+	const QSignalBlocker blocker(unmatchedFolder_);
+	unmatchedFolder_->setText(QDir::toNativeSeparators(path));
+	unmatchedFolder_->setToolTip(QDir::toNativeSeparators(path));
+	unmatchedFolder_->setCursorPosition(0);
+}
+
 void FilenameWorkspace::refreshUnmatched()
 {
 	for (int output = 0; output < 2; ++output) {
@@ -433,7 +547,6 @@ void FilenameWorkspace::refreshUnmatched()
 			continue;
 		const auto source = unmatchedRules_[output]->currentData().toString();
 		unmatchedRows_[output]->setVisible(source == "custom");
-		unmatchedPreviews_[output]->setVisible(source != "obs");
 		const Filenames::Rule rule{source, unmatchedPatterns_[output]->text()};
 		Filenames::Context context;
 		const auto pattern = Filenames::patternForRule(rule, context, detectedExecutable_);
@@ -443,10 +556,7 @@ void FilenameWorkspace::refreshUnmatched()
 			pattern.isEmpty() ? original : Filenames::compile(pattern, context, original, 1));
 		unmatchedPreviews_[output]->setText(
 			error.isEmpty() ? uiText("Preview: %1").arg(value + exampleExtension()) : error);
-		unmatchedPreviews_[output]->setToolTip(
-			source == "auto"
-				? uiText("Uses the detected executable name. If no game is detected, keeps the OBS filename.")
-				: pattern);
+		unmatchedPreviews_[output]->setToolTip(unmatchedPreviews_[output]->text());
 	}
 }
 void FilenameWorkspace::refresh()
@@ -462,11 +572,6 @@ void FilenameWorkspace::refresh()
 		const auto source = row >= 0 ? cell(inspector_, row, output ? 7 : 5) : QString();
 		captions_[output]->setMinimumWidth(inspector_->fieldLabelWidth());
 		const QSignalBlocker blocker(rules_[output]);
-		rules_[output]->clear();
-		rules_[output]->addItem(uiText("Use OBS filename"), "obs");
-		rules_[output]->addItem(uiText("Add linked game name"), "game");
-		rules_[output]->addItem(uiText("Auto — add detected game name"), "auto");
-		rules_[output]->addItem(uiText("Custom filename"), "custom");
 		rules_[output]->setCurrentIndex(qMax(0, rules_[output]->findData(source)));
 
 		auto outputContext = context;

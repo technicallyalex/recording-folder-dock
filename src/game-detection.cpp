@@ -5,6 +5,9 @@
 #include <QFileInfo>
 #include <QSet>
 #ifdef Q_OS_LINUX
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QStandardPaths>
 #include <unistd.h>
 #endif
 #ifdef Q_OS_WIN
@@ -21,11 +24,34 @@ QString gameExecutableKey(const QString &name)
 	return key;
 }
 
+bool validGameExecutable(const QString &name)
+{
+	if (name.trimmed().isEmpty() || name.size() > 260 || name == "." || name == "..")
+		return false;
+	for (const auto character : name)
+		if (character.unicode() < 32 || QStringLiteral("/\\:*?\"<>|").contains(character))
+			return false;
+	return true;
+}
+
+GameSnapshot filterGameApplications(const GameSnapshot &snapshot, const QStringList &ignored)
+{
+	QSet<QString> keys;
+	for (const auto &name : ignored)
+		keys.insert(gameExecutableKey(name));
+	GameSnapshot result;
+	result.supported = snapshot.supported;
+	for (const auto &process : snapshot.processes)
+		if (!keys.contains(gameExecutableKey(process.executable)))
+			result.processes.append(process);
+	return result;
+}
+
 bool gameDetectionSupported()
 {
 #if defined(Q_OS_LINUX)
-	// Do not escape the sandbox or ask for blanket host permissions.
-	return !QFileInfo::exists("/.flatpak-info");
+	// OBS already grants the Flatpak host-command interface. Never add overrides.
+	return !QFileInfo::exists("/.flatpak-info") || !QStandardPaths::findExecutable("flatpak-spawn").isEmpty();
 #elif defined(Q_OS_WIN)
 	return true;
 #else
@@ -66,6 +92,115 @@ bool selectableGameApplication(const RunningGame &process)
 					   "gpg-agent"};
 	return !helpers.contains(name.toCaseFolded());
 }
+
+static bool linuxGameCandidate(const QString &executable, const QString &imagePath, bool wineGame)
+{
+	const auto name = executable.toCaseFolded();
+	if (!selectableGameApplication({executable, false, {}, true, false}) ||
+	    QStringList{"steam", "steam.exe", "steamwebhelper", "steamwebhelper.exe", "epicgameslauncher.exe",
+			"epicwebhelper.exe", "explorer.exe", "services.exe", "winedevice.exe", "plugplay.exe",
+			"rpcss.exe", "conhost.exe", "cmd.exe", "rundll32.exe", "start.exe"}
+		    .contains(name) ||
+	    name.contains("crash") || name.contains("reporter"))
+		return false;
+	return wineGame || imagePath.contains("/steamapps/common/", Qt::CaseInsensitive);
+}
+
+QString detectedGameExecutable(const GameSnapshot &snapshot)
+{
+	if (!snapshot.supported)
+		return {};
+	QHash<QString, QString> foreground, candidates;
+	for (const auto &process : snapshot.processes) {
+		if (!selectableGameApplication(process) ||
+		    QStringList{"explorer.exe", "steam.exe", "epicgameslauncher.exe", "obs64.exe"}.contains(
+			    process.executable.toCaseFolded()))
+			continue;
+		const auto key = gameExecutableKey(process.executable);
+		if (process.foreground)
+			foreground.insert(key, process.executable);
+		if (process.gameCandidate)
+			candidates.insert(key, process.executable);
+	}
+	if (foreground.size() == 1)
+		return foreground.cbegin().value();
+	return foreground.isEmpty() && candidates.size() == 1 ? candidates.cbegin().value() : QString();
+}
+
+GameSnapshot hostGameSnapshot(const QByteArray &data, bool applicationsOnly)
+{
+	GameSnapshot result;
+	result.supported = false;
+	if (!data.startsWith("RFD1\n") || !data.endsWith("\nEND\n"))
+		return result;
+	const auto fields = data.mid(5, data.size() - 10).split('\0');
+	if (fields.isEmpty() || !fields.last().isEmpty() || fields.size() % 2 != 1)
+		return result;
+	for (int i = 0; i + 1 < fields.size(); i += 2) {
+		auto path = QString::fromUtf8(fields[i]);
+		auto executable = QFileInfo(path).fileName();
+		const auto first = QString::fromUtf8(fields[i + 1]).replace('\\', '/');
+		if (executable.startsWith("wine", Qt::CaseInsensitive) && first.endsWith(".exe", Qt::CaseInsensitive)) {
+			executable = QFileInfo(first).fileName();
+			path.clear(); // Wine paths are not necessarily accessible in the sandbox.
+		}
+		RunningGame process{executable, false, path};
+		process.gameCandidate = linuxGameCandidate(
+			executable, path, path.isEmpty() && executable.endsWith(".exe", Qt::CaseInsensitive));
+		if (!executable.isEmpty() &&
+		    (!applicationsOnly || (selectableGameApplication(process) && !path.startsWith("/usr/libexec/") &&
+					   !path.startsWith("/usr/lib/systemd/"))))
+			result.processes.append(process);
+	}
+	result.supported = true;
+	return result;
+}
+
+#ifdef Q_OS_LINUX
+static GameSnapshot flatpakRunningGames(bool applicationsOnly)
+{
+	// Fixed read-only script: no paths, preset text or executable names are interpolated.
+	// Limit inspection to the host user's processes; command lines are read only for Wine.
+	static const QString script = QString::fromLatin1(R"SH(
+set -eu
+PATH=/usr/bin:/bin
+export PATH
+printf 'RFD1\n'
+pids=$(ps -u "$(id -u)" -o pid=)
+for pid in $pids; do
+    image=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+    first=''
+    case "${image##*/}" in
+        wine*|Wine*|WINE*) first=$(tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n 1) || continue ;;
+    esac
+    printf '%s\000%s\000' "$image" "$first"
+done
+printf '\nEND\n'
+)SH");
+	QProcess process;
+	process.setProgram(QStandardPaths::findExecutable("flatpak-spawn"));
+	process.setArguments({"--host", "--watch-bus", "--directory=/", "/bin/sh", "-c", script});
+	process.setStandardErrorFile(QProcess::nullDevice());
+	process.start();
+	QElapsedTimer timer;
+	timer.start();
+	QByteArray data;
+	bool finished = false;
+	while (timer.elapsed() < 1500) {
+		finished = process.waitForFinished(50);
+		data += process.readAllStandardOutput();
+		if (finished || data.size() > 1024 * 1024 || process.error() == QProcess::FailedToStart)
+			break;
+	}
+	if (!finished || data.size() > 1024 * 1024 || process.exitStatus() != QProcess::NormalExit ||
+	    process.exitCode() != 0) {
+		process.kill();
+		process.waitForFinished(100);
+		return {{}, false};
+	}
+	return hostGameSnapshot(data, applicationsOnly);
+}
+#endif
 
 GameSnapshot runningGames(bool applicationsOnly)
 {
@@ -134,6 +269,8 @@ GameSnapshot runningGames(bool applicationsOnly)
 	}
 	CloseHandle(snapshot);
 #elif defined(Q_OS_LINUX)
+	if (QFileInfo::exists("/.flatpak-info"))
+		return flatpakRunningGames(applicationsOnly);
 	for (const auto &pid : QDir("/proc").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
 		bool numeric = false;
 		pid.toULongLong(&numeric);
@@ -143,18 +280,22 @@ GameSnapshot runningGames(bool applicationsOnly)
 			continue;
 		QString imagePath = QFileInfo("/proc/" + pid + "/exe").symLinkTarget();
 		auto executable = QFileInfo(imagePath).fileName();
+		bool wineGame = false;
 		// Proton/Wine shares a host loader; argv[0] identifies the actual Windows game.
 		QFile command("/proc/" + pid + "/cmdline");
 		if (executable.startsWith("wine", Qt::CaseInsensitive) && command.open(QIODevice::ReadOnly)) {
 			const auto first =
 				QString::fromLocal8Bit(command.read(4096).split('\0').value(0)).replace('\\', '/');
 			if (first.endsWith(".exe", Qt::CaseInsensitive)) {
+				wineGame = true;
 				executable = QFileInfo(first).fileName();
 				imagePath = QFileInfo(first).isAbsolute() && QFileInfo(first).exists() ? first
 												       : QString();
 			}
 		}
 		RunningGame process{executable, false, imagePath};
+		process.gameCandidate = QFileInfo("/proc/" + pid).ownerId() == uint(geteuid()) &&
+					linuxGameCandidate(executable, imagePath, wineGame);
 		if (applicationsOnly && (!selectableGameApplication(process) || imagePath.startsWith("/usr/libexec/") ||
 					 imagePath.startsWith("/usr/lib/systemd/")))
 			continue;

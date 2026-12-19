@@ -46,6 +46,7 @@ public:
 protected:
 	void changeEvent(QEvent *event) override;
 	void resizeEvent(QResizeEvent *event) override;
+	void showEvent(QShowEvent *event) override;
 
 private:
 	enum class RecordingMode { Keep = 0, Stop = 1, Continue = 2 };
@@ -67,7 +68,14 @@ private:
 	void applyQueuedFolder();
 	bool needsGameNames() const;
 	void observeObsFolder();
-	QString unmatchedDestination() const;
+	void pickApplication(QDialog *parent, const QString &initial, bool ignore,
+			     std::function<void(const QString &)> chosen);
+	void pickIgnoredApplications(QDialog *parent, const QStringList &current,
+				     std::function<void(const QStringList &)> chosen);
+	void scanApplications(QDialog *receiver, std::function<void(const GameSnapshot &)> populate);
+	QString unmatchedDestination(const QString &executable = {}) const;
+	bool isAutomaticGameFolder(const QString &folder) const;
+	FolderVolume expectedVolume(const QString &folder) const;
 	QString obsFolderKey_;
 	QVariantMap obsFolders_, pluginFolders_;
 

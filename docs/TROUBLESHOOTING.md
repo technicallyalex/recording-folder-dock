@@ -14,7 +14,7 @@
 
 ## Presets and game detection
 
-**Selecting a preset edits it.** Use **Use [preset name] and close** to save and activate, or double-click to activate while keeping the manager open. **Save changes** saves without activating or closing. **Cancel** discards unsaved drafts; completed switches remain active. **In use** marks the confirmed destination.
+**Selecting a preset edits it.** Use **Use [preset name] and close** to save and activate, or double-click to activate while keeping the manager open. **Save changes** saves without activating or closing. **Close** changes to **Cancel** while edits are pending; Cancel discards those drafts, not completed switches. **In use** marks the confirmed destination.
 
 If a preset cannot be saved, correct its highlighted field: use a unique name and an absolute path, or browse with **Choose…**. Saving a valid new/changed path creates missing folders.
 
@@ -24,9 +24,9 @@ If automatic switching does not work:
 2. Link the actual game executable. Matching uses the executable, not the preset name or launcher; enter the filename manually if the picker omits it.
 3. Close folder pickers and finish any replay startup/shutdown. Keep recording waits until recording stops; Stop recording and Continue in new folder allow a handoff during recording.
 
-Ambiguous matches keep the current folder. Native Linux detection is limited; **Flatpak cannot inspect host games**. Manual presets still work there.
+Ambiguous matches keep the current folder. Linux and Flatpak can identify a unique Wine/Proton executable or a process under a Steam game installation. Other games may need an executable link. Flatpak uses OBS's existing host-command permission; if that permission is denied or the helper is unavailable, use manual presets.
 
-For an unlinked game, **Without a preset → Folder** controls automatic routing: Keep current folder, Use OBS recording folder, or Custom path. Save the settings and enable dock Auto. Its filename rules apply only outside preset folders.
+For an unlinked game, **Without a preset → Folder** controls automatic routing: Keep current folder, Use OBS recording folder, Custom path, or Create a folder per game. The last option needs a parent folder; each detected executable gets a subfolder there. Save the settings and enable dock Auto. Choosing another folder manually holds it for the current game. Its filename rules apply only outside preset folders.
 
 ## Recording and replay
 
@@ -41,7 +41,7 @@ Known destinations are checked before stopping recording. Failed preflight leave
 
 For a missing filename label, check the active preset and the correct **Recording filename** or **Replay filename** rule. Use OBS filename preserves OBS naming. Linked-game naming requires an executable; Auto uses the label, link or recent detection. Custom patterns can use `{game}` or `{label}`. See the [filename reference](USER_GUIDE.md#recording-and-replay-filenames).
 
-Auto needs a usable name. Windows can detect a foreground application; native Linux needs an unambiguous linked game. Flatpak cannot inspect host executables. Without a usable name, Auto keeps OBS naming.
+Auto needs a usable name. Windows can detect a foreground application; Linux and Flatpak need an unambiguous game process. A filename label or linked executable takes priority over fresh detection. Without a usable name, Auto keeps OBS naming.
 
 To restore button labels, choose **About & Updates → Dock display → Full**. Compact uses icons with tooltips across the dock. Both follow OBS's appearance settings.
 
