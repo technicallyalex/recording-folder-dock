@@ -47,7 +47,12 @@ struct Token {
 };
 QList<Token> tokens();
 QString validatePattern(const QString &pattern);
-QString validate(const Settings &settings);
+QString validateUnmatched(const Settings &settings);
+struct InvalidRule {
+	QString presetId;
+	bool replay = false;
+};
+QString validate(const Settings &settings, InvalidRule *invalid = nullptr);
 QString patternFor(const Settings &settings, const QString &id, bool replay);
 QString patternForRule(const Rule &rule, Context &context, const QString &detectedExecutable = {});
 // Resolve opt-in naming sources with fresh detection; an empty result preserves OBS naming.

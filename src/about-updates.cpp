@@ -4,7 +4,6 @@
 #include "plugin-ui.hpp"
 #include <QApplication>
 #include <QCheckBox>
-#include <QButtonGroup>
 #include <QCryptographicHash>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -116,6 +115,14 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	auto *preferences = new QHBoxLayout;
 	preferences->addWidget(automatic_);
 	reopen_ = new QCheckBox(tr("Reopen OBS after updating"), this);
+	reopen_->setObjectName("reopenAfterUpdate");
+	const auto updateCaption = [this](bool reopen) {
+		install_->setText(QFile::exists("/.flatpak-info") ? tr("View update instructions")
+				  : reopen                        ? tr("Update and restart OBS")
+								  : tr("Close OBS and update"));
+	};
+	connect(reopen_, &QCheckBox::toggled, this, updateCaption);
+	updateCaption(false);
 	reopen_->setChecked(settings_.value("reopenAfterUpdate", true).toBool());
 	preferences->addWidget(reopen_);
 	preferences->addStretch();
@@ -135,27 +142,6 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	notes_->setPlainText(tr("Check for updates to view release notes."));
 	layout->addWidget(notes_, 1);
 	layout->addWidget(divider(this));
-	auto *displayRow = new QHBoxLayout;
-	displayRow->addWidget(new QLabel(tr("Dock display"), this));
-	auto *displayGroup = new QButtonGroup(this);
-	for (int i : {1, 0}) {
-		auto *choice = new PluginUi::StableButton(i ? tr("Compact") : tr("Full"), this);
-		choice->setCheckable(true);
-		choice->setMinimumWidth(80);
-		choice->setObjectName(i ? "dockDisplayCompact" : "dockDisplayFull");
-		choice->setToolTip(
-			i ? tr("Use icon buttons throughout the dock. Full names and explanations remain in tooltips.")
-			  : tr("Show labels and recording descriptions throughout the dock."));
-		displayGroup->addButton(choice, i);
-		choice->setChecked(settings_.value("dockCompact", false).toBool() == (i == 1));
-		displayRow->addWidget(choice);
-	}
-	displayRow->addStretch();
-	layout->addLayout(displayRow);
-	connect(displayGroup, &QButtonGroup::idClicked, this, [this, displayGroup](int id) {
-		if (dockDisplayChanged && !dockDisplayChanged(id == 1))
-			displayGroup->button(id == 1 ? 0 : 1)->setChecked(true);
-	});
 	auto *links = new QLabel("<a href=\"" + repository + "\">" + tr("Repository") +
 					 "</a> &nbsp; · &nbsp; <a href=\"" + repository + "/issues\">" +
 					 tr("Report an issue") + "</a> &nbsp; · &nbsp; <a href=\"" + repository +
@@ -254,7 +240,7 @@ void AboutUpdates::render(const QJsonObject &json)
 		detail_->setText(
 			release_.url.isEmpty()
 				? tr("No verified package is available for this installation. See the repository for installation options.")
-				: tr("Downloads first, then closes OBS. Active recording, streaming or replay must stop before restarting. Your settings are kept; the previous version is backed up."));
+				: tr("OBS closes after the download. Your settings are kept and the previous version is backed up."));
 	} else {
 		status_->setText(tr("You’re up to date"));
 		detail_->setText(QVersionNumber::fromString(RFD_VERSION) > QVersionNumber::fromString(release_.version)
@@ -263,7 +249,7 @@ void AboutUpdates::render(const QJsonObject &json)
 					 : tr("Installed: %1").arg(RFD_VERSION));
 	}
 	if (QFile::exists("/.flatpak-info")) {
-		install_->setText(tr("Update with Flatpak"));
+		install_->setEnabled(release_.newer);
 		detail_->setText(tr(
 			"Use your software manager or Flatpak to update this plugin. OBS must be restarted afterward."));
 		reopen_->hide();
@@ -272,15 +258,17 @@ void AboutUpdates::render(const QJsonObject &json)
 
 void AboutUpdates::install()
 {
-	if (pending_ || release_.url.isEmpty())
+	if (pending_ || !release_.newer)
 		return;
 	if (QFile::exists("/.flatpak-info")) {
 		QDesktopServices::openUrl(QUrl(repository + "/blob/main/docs/INSTALLATION.md#obs-flatpak"));
 		return;
 	}
+	if (release_.url.isEmpty())
+		return;
 	if (busy_()) {
-		detail_->setText(
-			tr("Stop recording, streaming and replay, then try updating again. OBS will stay open."));
+		detail_->setText(tr(
+			"Finish any recording or stream and stop the replay buffer and virtual camera before updating."));
 		return;
 	}
 	pending_ = true;
@@ -293,7 +281,7 @@ void AboutUpdates::install()
 		pending_ = false;
 		check_->setEnabled(true);
 		install_->setEnabled(true);
-		detail_->setText(tr("Could not create the update folder."));
+		status_->setText(tr("Could not create the update folder."));
 		return;
 	}
 	auto *file = new QSaveFile(stage + "/package", this);
@@ -301,6 +289,7 @@ void AboutUpdates::install()
 		pending_ = false;
 		check_->setEnabled(true);
 		install_->setEnabled(true);
+		status_->setText(tr("Could not save the update. Check folder permissions and free space."));
 		file->deleteLater();
 		return;
 	}
@@ -337,7 +326,7 @@ void AboutUpdates::install()
 		if (busy_()) {
 			status_->setText(tr("OBS is busy; update postponed"));
 			detail_->setText(tr(
-				"Stop recording, streaming and replay, then click Update again. OBS was not closed."));
+				"Finish any recording or stream and stop the replay buffer and virtual camera before updating."));
 			return;
 		}
 #ifdef Q_OS_WIN
@@ -362,7 +351,7 @@ void AboutUpdates::install()
 			status_->setText(tr("Could not start the update helper"));
 			return;
 		}
-		status_->setText(tr("Restarting OBS to install the update…"));
+		status_->setText(tr("Closing OBS to install the update…"));
 		// Close the main window normally so OBS saves its state and may cancel shutdown.
 		auto *main = parentWidget();
 		while (main && main->parentWidget())

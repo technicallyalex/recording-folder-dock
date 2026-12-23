@@ -68,6 +68,27 @@ int main(int argc, char **argv)
 		      !validGameExecutable("browser*.exe") && !validGameExecutable("bad\nname"),
 	      "ignore entries accept executable basenames, not paths, globs, or control characters");
 #ifdef Q_OS_WIN
+	const auto windows = qEnvironmentVariable("SystemRoot");
+	const GameSnapshot systemApps{{{"SeArChHoSt.EXE", true},
+				       {"StartMenuExperienceHost.exe", true},
+				       {"Widgets.exe", true},
+				       {"Example.exe", true, windows + "/System32/Example.exe"},
+				       {"Other.exe", true, windows.toLower() + "\\SystemApps\\Other.exe"}},
+				      true};
+	for (const auto &process : systemApps.processes)
+		check(!selectableGameApplication(process), "system apps are excluded from the picker");
+	check(detectedGameExecutable(systemApps).isEmpty() &&
+		      filterGameApplications(systemApps, {}).processes.isEmpty(),
+	      "system apps cannot supply recording or replay names");
+	check(!matchGamePreset(systemApps, presets, {{"Game", "SearchHost.exe"}}).anyRunning,
+	      "an old SearchHost link cannot activate a preset");
+	check(selectableGameApplication({"Game.exe", true, windows + "Games/Game.exe"}) &&
+		      selectableGameApplication({"Game.exe", true, "C:/Program Files/WindowsApps/Game/Game.exe"}),
+	      "similar directory names and Microsoft Store games remain eligible");
+	auto gameAndSearch = systemApps;
+	gameAndSearch.processes.append({"Game.exe", false, "D:/Games/Game.exe"});
+	check(matchGamePreset(gameAndSearch, presets, {{"Game", "Game.exe"}}).preset == 0,
+	      "a background linked game remains eligible while Windows Search has focus");
 	check(filterGameApplications(browserAndGame, {"BROWSER.EXE"}).processes.size() == 1,
 	      "Windows exclusions match case insensitively");
 #else

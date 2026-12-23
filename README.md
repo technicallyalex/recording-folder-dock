@@ -14,7 +14,7 @@ Recording Folder Dock is an OBS Studio plugin that helps you organize recordings
 
 - **Organizes recordings as you record.** Save presets with custom folders and filenames. Link presets to games and enable Auto to switch folders and naming rules when you switch games.
 - **Names recordings and replays separately.** Give recordings and Replay Buffer saves their own naming rules. Both use the selected destination, and switching folders doesn't restart the standard OBS Replay Buffer.
-- **Works without a preset.** Use the detected game name in filenames or set a custom pattern. Auto can also create a recording folder for each game inside a parent folder you choose. You can still keep the current folder, return to the OBS recording folder, or use a custom folder.
+- **Works without a preset.** Use the detected game name in filenames or set a custom pattern. Choose a parent folder and Auto creates a subfolder for each game when you start recording. You can still keep the current folder, return to the OBS recording folder, or use a custom folder.
 - **Keeps unwanted apps out of Auto.** Choose which apps to ignore so they don't select recording folders or supply game names for recordings and replays.
 - **Works with more than games.** Link an app to a preset to keep demos, tutorials, and other recordings labeled and sorted.
 

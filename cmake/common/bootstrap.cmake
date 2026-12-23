@@ -49,7 +49,9 @@ string(JSON _name GET ${buildspec} name)
 string(JSON _website GET ${buildspec} website)
 string(JSON _author GET ${buildspec} author)
 string(JSON _email GET ${buildspec} email)
-string(JSON _version GET ${buildspec} version)
+string(JSON RFD_RELEASE_VERSION GET ${buildspec} version)
+# Keep numeric library and resource versions while labeling release candidates in OBS.
+string(REGEX REPLACE "-rc[.][0-9]+$" "" _version "${RFD_RELEASE_VERSION}")
 
 set(PLUGIN_AUTHOR ${_author})
 set(PLUGIN_WEBSITE ${_website})

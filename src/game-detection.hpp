@@ -22,7 +22,7 @@ struct GameMatch {
 	bool anyRunning = false;
 };
 QString gameExecutableKey(const QString &name);
-GameSnapshot runningGames(bool applicationsOnly = false);
+GameSnapshot runningGames(bool applicationsOnly = false, const QStringList *trackedBackground = nullptr);
 bool selectableGameApplication(const RunningGame &process);
 GameMatch matchGamePreset(const GameSnapshot &snapshot, const QList<QPair<QString, QString>> &presets,
 			  const QHash<QString, QString> &games);

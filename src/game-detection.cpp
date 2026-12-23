@@ -42,7 +42,7 @@ GameSnapshot filterGameApplications(const GameSnapshot &snapshot, const QStringL
 	GameSnapshot result;
 	result.supported = snapshot.supported;
 	for (const auto &process : snapshot.processes)
-		if (!keys.contains(gameExecutableKey(process.executable)))
+		if (selectableGameApplication(process) && !keys.contains(gameExecutableKey(process.executable)))
 			result.processes.append(process);
 	return result;
 }
@@ -64,6 +64,41 @@ bool selectableGameApplication(const RunningGame &process)
 	const auto name = gameExecutableKey(process.executable);
 	if (!process.userApplication || name.isEmpty() || name.startsWith('['))
 		return false;
+#ifdef Q_OS_WIN
+	// Shell surfaces can receive focus just like a game. Some are packaged outside Windows.
+	static const QSet<QString> shellProcesses{"searchhost.exe",
+						  "searchapp.exe",
+						  "searchui.exe",
+						  "searchindexer.exe",
+						  "searchfilterhost.exe",
+						  "searchprotocolhost.exe",
+						  "startmenuexperiencehost.exe",
+						  "shellexperiencehost.exe",
+						  "shellhost.exe",
+						  "applicationframehost.exe",
+						  "textinputhost.exe",
+						  "systemsettings.exe",
+						  "lockapp.exe",
+						  "widgets.exe",
+						  "widgetservice.exe",
+						  "explorer.exe",
+						  "gamebar.exe",
+						  "gamebarftserver.exe",
+						  "gamebarpresencewriter.exe",
+						  "securityhealthsystray.exe"};
+	if (shellProcesses.contains(name))
+		return false;
+	static const QString systemRoot = [] {
+		wchar_t path[MAX_PATH]{};
+		const auto size = GetWindowsDirectoryW(path, MAX_PATH);
+		return size && size < MAX_PATH ? QDir::fromNativeSeparators(QString::fromWCharArray(path)) + '/'
+					       : QString();
+	}();
+	if (!process.imagePath.isEmpty() &&
+	    (systemRoot.isEmpty() ||
+	     QDir::fromNativeSeparators(process.imagePath).startsWith(systemRoot, Qt::CaseInsensitive)))
+		return false;
+#endif
 	static const QSet<QString> helpers{"system",
 					   "idle",
 					   "system idle process",
@@ -202,7 +237,7 @@ printf '\nEND\n'
 }
 #endif
 
-GameSnapshot runningGames(bool applicationsOnly)
+GameSnapshot runningGames(bool applicationsOnly, [[maybe_unused]] const QStringList *trackedBackground)
 {
 	GameSnapshot result;
 	result.supported = gameDetectionSupported();
@@ -223,9 +258,14 @@ GameSnapshot runningGames(bool applicationsOnly)
 			},
 			reinterpret_cast<LPARAM>(&applicationPids));
 	}
-	wchar_t windowsDirectory[MAX_PATH]{};
-	GetWindowsDirectoryW(windowsDirectory, MAX_PATH);
-	const auto systemRoot = QDir::fromNativeSeparators(QString::fromWCharArray(windowsDirectory)) + '/';
+	DWORD session = 0;
+	if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || !session)
+		return {{}, false};
+	QSet<QString> tracked;
+	if (trackedBackground)
+		for (const auto &name : *trackedBackground)
+			tracked.insert(gameExecutableKey(name));
+	QString image(32768, Qt::Uninitialized);
 	DWORD foregroundPid = 0;
 	GetWindowThreadProcessId(GetForegroundWindow(), &foregroundPid);
 	HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -241,27 +281,25 @@ GameSnapshot runningGames(bool applicationsOnly)
 				continue;
 			const auto name = QString::fromWCharArray(entry.szExeFile);
 			RunningGame process{name, entry.th32ProcessID == foregroundPid};
-			if (applicationsOnly) {
-				if (!applicationPids.contains(entry.th32ProcessID) ||
-				    !selectableGameApplication(process))
-					continue;
-				HANDLE handle =
-					OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
-				if (!handle)
-					continue;
-				QString image(32768, Qt::Uninitialized);
-				DWORD size = DWORD(image.size());
-				const bool found = QueryFullProcessImageNameW(
-					handle, 0, reinterpret_cast<wchar_t *>(image.data()), &size);
-				CloseHandle(handle);
-				if (!found)
-					continue;
-				image.resize(int(size));
-				process.imagePath = QDir::fromNativeSeparators(image);
-				if (process.imagePath.startsWith(systemRoot, Qt::CaseInsensitive))
-					continue;
-			}
-			if (!name.isEmpty())
+			// Only open processes that can affect this poll. Keep background preset matching.
+			if (applicationsOnly ? !applicationPids.contains(entry.th32ProcessID)
+					     : trackedBackground && !process.foreground &&
+						       !tracked.contains(gameExecutableKey(name)))
+				continue;
+			DWORD pidSession = 0;
+			if (!ProcessIdToSessionId(entry.th32ProcessID, &pidSession) || pidSession != session)
+				continue;
+			HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+			if (!handle)
+				continue;
+			DWORD size = DWORD(image.size());
+			const bool found =
+				QueryFullProcessImageNameW(handle, 0, reinterpret_cast<wchar_t *>(image.data()), &size);
+			CloseHandle(handle);
+			if (!found || !size)
+				continue;
+			process.imagePath = QDir::fromNativeSeparators(image.left(int(size)));
+			if (selectableGameApplication(process))
 				result.processes.append(process);
 		} while (Process32NextW(snapshot, &entry));
 	} else {
@@ -318,7 +356,7 @@ GameMatch matchGamePreset(const GameSnapshot &snapshot, const QList<QPair<QStrin
 		if (key.isEmpty())
 			continue;
 		for (const auto &process : snapshot.processes) {
-			if (gameExecutableKey(process.executable) != key)
+			if (gameExecutableKey(process.executable) != key || !selectableGameApplication(process))
 				continue;
 			running.insert(i);
 			if (process.foreground)

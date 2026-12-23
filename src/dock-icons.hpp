@@ -27,6 +27,7 @@ enum Kind {
 	StopRecording,
 	ResumeRecording,
 	MechanicalSwitch,
+	Manage,
 	WaitRecording,
 	ChevronDown,
 	ChevronRight
@@ -36,7 +37,7 @@ public:
 	explicit Engine(Kind kind) : kind_(kind) {}
 	Engine(Kind kind, const QPalette &palette) : kind_(kind), palette_(palette), customPalette_(true) {}
 	QIconEngine *clone() const override { return customPalette_ ? new Engine(kind_, palette_) : new Engine(kind_); }
-	void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State) override
+	void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State state) override
 	{
 		p->save();
 		const qreal side = qMin(rect.width(), rect.height());
@@ -66,6 +67,15 @@ public:
 			p->drawPath(shape);
 		};
 		switch (kind_) {
+		case Manage:
+			p->drawEllipse(QPointF(12, 12), 7.5, 7.5);
+			p->drawEllipse(QPointF(12, 12), 3, 3);
+			p->translate(12, 12);
+			for (int i = 0; i < 8; ++i) {
+				p->drawLine(QPointF(0, -7.5), QPointF(0, -10));
+				p->rotate(45);
+			}
+			break;
 		case ChevronDown:
 			path({{6, 9}, {12, 15}, {18, 9}});
 			break;
@@ -73,11 +83,9 @@ public:
 			path({{9, 6}, {15, 12}, {9, 18}});
 			break;
 		case MechanicalSwitch:
-			p->drawRoundedRect(QRectF(4, 12, 16, 9), 2, 2);
-			p->drawEllipse(QRectF(8.5, 13, 7, 5));
-			p->drawLine(QPointF(12, 15), QPointF(16, 5));
-			p->setPen(QPen(color, 3.5, Qt::SolidLine, Qt::RoundCap));
-			p->drawLine(QPointF(16, 5), QPointF(17, 2.5));
+			p->drawRoundedRect(QRectF(2, 6, 20, 12), 6, 6);
+			p->setBrush(color);
+			p->drawEllipse(QPointF(state == QIcon::On ? 15.5 : 8.5, 12), 2.5, 2.5);
 			break;
 		case WaitRecording:
 			p->drawLine(QPointF(5, 3), QPointF(19, 3));

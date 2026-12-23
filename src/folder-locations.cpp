@@ -28,6 +28,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QGroupBox>
+#include <QGridLayout>
 #include <QTabWidget>
 #include <QAction>
 #include <QRadioButton>
@@ -161,16 +162,13 @@ void loadApplicationIcons(QDialog *dialog, const QString &program, const QList<R
 void FolderDock::loadLocations()
 {
 	if (settings_) {
-		unmatchedExpanded_ = settings_->value("unmatchedExpanded", true).toBool();
 		presetGeometry_ = settings_->value("presetGeometry").toByteArray();
 		presetSplitter_ = settings_->value("presetSplitter").toByteArray();
-		const QSignalBlocker choicesBlock(recordingChoices_);
 		const int legacyBehavior = settings_->value("autoStop", false).toBool()
 						   ? (settings_->value("autoResumeRecording", false).toBool() ? 2 : 1)
 						   : 0;
 		const int savedMode = settings_->value("recordingBehavior", legacyBehavior).toInt();
 		recordingMode_ = static_cast<RecordingMode>(savedMode >= 0 && savedMode <= 2 ? savedMode : 0);
-		recordingChoices_->button(static_cast<int>(recordingMode_))->setChecked(true);
 		compactMode_ = settings_->value("dockCompact", false).toBool();
 		QSignalBlocker gameBlock(gameAuto_);
 		gameAuto_->setChecked(settings_->value("autoGame", false).toBool());
@@ -285,7 +283,6 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 			// Preserve compatible preferences when rolling back to a two-toggle build.
 			settings.setValue("filenamePreset", filenameMode_ != FilenameNamingMode::Off);
 			settings.setValue("filenameFallback", filenameMode_ == FilenameNamingMode::UnmatchedGame);
-			settings.setValue("unmatchedExpanded", unmatchedExpanded_);
 			settings.setValue("presetGeometry", presetGeometry_);
 			settings.setValue("presetSplitter", presetSplitter_);
 			settings.setValue("recentPaths", recentPaths_);
@@ -323,7 +320,7 @@ void FolderDock::updatePresetMenu()
 		connect(action, &QAction::triggered, this, [this, path] { chooseFolder(path, true); });
 	}
 	if (locations_.isEmpty())
-		presetMenu_->addAction(tr("No presets — use + to add one"))->setEnabled(false);
+		presetMenu_->addAction(tr("No presets — open Settings to add one"))->setEnabled(false);
 }
 
 void FolderDock::updateLocations()
@@ -400,9 +397,8 @@ void FolderDock::pickIgnoredApplications(QDialog *parent, const QStringList &cur
 	PluginUi::apply(picker, PluginUi::appearance(this));
 	picker->resize(500, 380);
 	auto *layout = new QVBoxLayout(picker);
-	auto *help = new QLabel(
-		tr("Select the apps Auto should ignore when choosing presets, folders, and game names. You can change this list later."),
-		picker);
+	auto *help = new QLabel(tr("Choose apps to ignore when switching folders or naming recordings and replays."),
+				picker);
 	help->setWordWrap(true);
 	layout->addWidget(help);
 	auto *status = new QLabel(tr("Loading running applications…"), picker);
@@ -416,7 +412,7 @@ void FolderDock::pickIgnoredApplications(QDialog *parent, const QStringList &cur
 	list->setTextElideMode(Qt::ElideMiddle);
 	list->setIconSize(QSize(18, 18));
 	layout->addWidget(list, 1);
-	auto *saveHint = new QLabel(tr("Use Save changes in the settings window to apply this list."), picker);
+	auto *saveHint = new QLabel(tr("Select Save changes in Settings to apply this list."), picker);
 	saveHint->setWordWrap(true);
 	saveHint->setProperty("secondaryText", true);
 	layout->addWidget(saveHint);
@@ -589,14 +585,97 @@ void FolderDock::editPresets()
 	dialog->setObjectName("presetEditor");
 	PluginUi::apply(dialog, PluginUi::appearance(this));
 	dialog->setWindowTitle(tr("Recording Folder settings"));
-	dialog->setAttribute(Qt::WA_DeleteOnClose);
 	dialog->resize(1040, 660);
 	dialog->setMinimumSize(760, 620);
 	auto *layout = new QVBoxLayout(dialog);
 	layout->setContentsMargins(16, 16, 16, 16);
 	layout->setSpacing(12);
 	auto *inspector = new PresetInspector(static_cast<int>(locations_.size()), dialog);
-	layout->addWidget(inspector, 1);
+	auto *tabs = new QTabWidget(dialog);
+	tabs->setObjectName("settingsTabs");
+	layout->addWidget(tabs, 1);
+	tabs->addTab(inspector, tr("Presets"));
+	auto *autoSwitch = new PluginUi::SwitchButton(tr("Automatically Switch Folders by Game"), inspector);
+	autoSwitch->setObjectName("settingsAutoGame");
+	autoSwitch->setAutoDefault(false);
+	autoSwitch->setChecked(gameAuto_->isChecked());
+	autoSwitch->setEnabled(gameDetectionSupported() || bool(gameProbe_));
+	autoSwitch->setToolTip(gameAuto_->toolTip());
+	inspector->setHeaderWidget(autoSwitch);
+	auto *switching = new QWidget(tabs);
+	tabs->addTab(switching, tr("General"));
+	auto *switchLayout = new QVBoxLayout(switching);
+	switchLayout->setContentsMargins(16, 16, 16, 16);
+	switchLayout->setSpacing(4);
+	auto *heading = new QLabel(tr("When a folder changes during recording"), switching);
+	heading->setObjectName("presetSelectionHeading");
+	heading->setWordWrap(true);
+	switchLayout->addWidget(heading);
+	auto *switchHint =
+		new QLabel(tr("Your choice applies to manual and automatic switches. The replay buffer stays running."),
+			   switching);
+	switchHint->setWordWrap(true);
+	switchHint->setProperty("secondaryText", true);
+	switchLayout->addWidget(switchHint);
+	auto *behavior = new QButtonGroup(switching);
+	auto addOption = [&](RecordingMode mode, const QString &name, const QString &title, const QString &summary) {
+		switchLayout->addSpacing(12);
+		auto *choice = new QRadioButton(title, switching);
+		choice->setObjectName(name);
+		choice->setProperty("switchOption", true);
+		choice->setAccessibleDescription(summary);
+		behavior->addButton(choice, static_cast<int>(mode));
+		switchLayout->addWidget(choice);
+		auto *description = new QLabel(summary, switching);
+		description->setObjectName(name + "Summary");
+		description->setProperty("secondaryText", true);
+		description->setWordWrap(true);
+		description->setIndent(22);
+		description->setAlignment(Qt::AlignLeading | Qt::AlignVCenter);
+		switchLayout->addWidget(description);
+	};
+	addOption(RecordingMode::Keep, "keepRecording", tr("Keep recording in the current file"),
+		  tr("OBS switches folders after you stop recording."));
+	addOption(RecordingMode::Stop, "automaticFolderChange", tr("Stop recording"),
+		  tr("OBS saves the current file and switches folders. You start the next recording manually."));
+	addOption(RecordingMode::Continue, "autoResumeRecording", tr("Continue in a new file"),
+		  tr("OBS saves the current file and automatically starts a new recording in the new folder."));
+	behavior->button(static_cast<int>(recordingMode_))->setChecked(true);
+	switchLayout->addSpacing(12);
+	auto *divider = new QFrame(switching);
+	divider->setFrameShape(QFrame::HLine);
+	switchLayout->addWidget(divider);
+	switchLayout->addSpacing(8);
+	auto *options = new QGridLayout;
+	options->setHorizontalSpacing(14);
+	options->setVerticalSpacing(8);
+	options->setColumnStretch(2, 1);
+	auto *ignoredLabel = new QLabel(tr("Ignored applications"), switching);
+	options->addWidget(ignoredLabel, 0, 0);
+	auto *ignored = new PluginUi::StableButton(tr("Manage…"), switching);
+	ignored->setObjectName("ignoredApplications");
+	ignored->setAccessibleName(tr("Manage ignored applications"));
+	ignored->setToolTip(tr("Choose apps to ignore when switching folders or naming recordings and replays."));
+	ignoredLabel->setBuddy(ignored);
+	options->addWidget(ignored, 0, 1, Qt::AlignLeft);
+	auto *displayRow = new QHBoxLayout;
+	options->addWidget(new QLabel(tr("Dock appearance"), switching), 1, 0);
+	auto *display = new QButtonGroup(switching);
+	for (int id : {1, 0}) {
+		auto *choice = new PluginUi::StableButton(id ? tr("Compact") : tr("Full"), switching);
+		choice->setObjectName(id ? "dockDisplayCompact" : "dockDisplayFull");
+		choice->setCheckable(true);
+		choice->setAutoDefault(false);
+		choice->setMinimumWidth(80);
+		choice->setToolTip(id ? tr("Show icons only. Hover to see labels.") : tr("Show icons and labels."));
+		choice->setAccessibleDescription(choice->toolTip());
+		display->addButton(choice, id);
+		choice->setChecked(id == int(compactMode_));
+		displayRow->addWidget(choice);
+	}
+	options->addLayout(displayRow, 1, 1);
+	switchLayout->addLayout(options);
+	switchLayout->addStretch();
 	inspector->setMinimumHeight(qMax(210, dialog->fontMetrics().height() * 10));
 	for (int row = 0; row < locations_.size(); ++row) {
 		inspector->setItem(row, 0, new QStandardItem(locations_[row].first));
@@ -612,7 +691,7 @@ void FolderDock::editPresets()
 		for (int column = 4; column < 9; ++column)
 			inspector->setItem(row, column, new QStandardItem(values[column - 4]));
 	}
-	auto *windowSizer = new PresetWindowSizer(dialog, inspector);
+	auto *windowSizer = new PresetWindowSizer(dialog, inspector, tabs);
 	auto *add = new PluginUi::StableButton(tr("New preset"), inspector);
 	add->setObjectName("addPreset");
 	add->setProperty("presetQuietAction", true);
@@ -631,8 +710,42 @@ void FolderDock::editPresets()
 		tr("Link the game executable, not its launcher. You can also type the executable filename directly."));
 	auto *filenamePanel =
 		new FilenameWorkspace(inspector, filenameSettings_, static_cast<int>(filenameMode_), dialog);
+	tabs->insertTab(1, filenamePanel, tr("Without a preset"));
 	filenamePanel->setFolderContext(path_->text(), obsFolders_.value(obsFolderKey_).toString());
-	connect(filenamePanel, &FilenameWorkspace::ignoredApplicationsRequested, dialog, [this, dialog, filenamePanel] {
+	const auto appIcons = std::make_shared<QHash<QString, QIcon>>();
+	const auto populateIcons = [this, appIcons](QDialog *manager, QListWidget *list) {
+		const QPointer<QDialog> guard(manager);
+		const auto program = editorProbe_->program();
+		scanApplications(manager, [guard, list, appIcons, program](const GameSnapshot &snapshot) {
+			if (!guard || !guard->isVisible())
+				return;
+			auto choices = applicationChoices(snapshot);
+			QSet<QString> ignored;
+			for (int row = 0; row < list->count(); ++row)
+				ignored.insert(gameExecutableKey(list->item(row)->text()));
+			choices.erase(std::remove_if(choices.begin(), choices.end(),
+						     [&ignored](const RunningGame &process) {
+							     return !ignored.contains(
+								     gameExecutableKey(process.executable));
+						     }),
+				      choices.end());
+			const auto apply = [list, appIcons](const QString &key, const QIcon &icon) {
+				appIcons->insert(key, icon);
+				for (int row = 0; row < list->count(); ++row)
+					if (gameExecutableKey(list->item(row)->text()) == key)
+						list->item(row)->setIcon(icon);
+			};
+			for (const auto &process : choices)
+				if (!appIcons->contains(gameExecutableKey(process.executable)))
+					apply(gameExecutableKey(process.executable),
+					      applicationIcon(process.executable));
+			loadApplicationIcons(guard.data(), program, choices,
+					     [choices, apply](int index, const QIcon &icon) {
+						     apply(gameExecutableKey(choices[index].executable), icon);
+					     });
+		});
+	};
+	connect(ignored, &QPushButton::clicked, dialog, [this, dialog, filenamePanel, appIcons, populateIcons] {
 		const bool firstUse = !filenamePanel->snapshot().ignoredApplicationsConfigured;
 		auto *manager = new QDialog(dialog);
 		manager->setObjectName("ignoredApplicationsEditor");
@@ -642,7 +755,7 @@ void FolderDock::editPresets()
 		manager->resize(500, 380);
 		auto *layout = new QVBoxLayout(manager);
 		auto *help = new QLabel(
-			tr("Auto skips these apps when choosing presets, folders, and game names. Manual presets still work."),
+			tr("These apps won’t switch folders or supply names for recordings and replays. You can still select presets manually."),
 			manager);
 		help->setWordWrap(true);
 		layout->addWidget(help);
@@ -661,38 +774,8 @@ void FolderDock::editPresets()
 		empty->setAlignment(Qt::AlignCenter);
 		content->addWidget(empty);
 		layout->addWidget(content, 1);
-		const auto appIcons = std::make_shared<QHash<QString, QIcon>>();
-		const auto discoverIcons = [this, manager, list, appIcons] {
-			const QPointer<QDialog> guard(manager);
-			const auto program = editorProbe_->program();
-			scanApplications(manager, [guard, list, appIcons, program](const GameSnapshot &snapshot) {
-				if (!guard || !guard->isVisible())
-					return;
-				auto choices = applicationChoices(snapshot);
-				QSet<QString> ignored;
-				for (int row = 0; row < list->count(); ++row)
-					ignored.insert(gameExecutableKey(list->item(row)->text()));
-				choices.erase(std::remove_if(choices.begin(), choices.end(),
-							     [&ignored](const RunningGame &process) {
-								     return !ignored.contains(
-									     gameExecutableKey(process.executable));
-							     }),
-					      choices.end());
-				const auto apply = [list, appIcons](const QString &key, const QIcon &icon) {
-					appIcons->insert(key, icon);
-					for (int row = 0; row < list->count(); ++row)
-						if (gameExecutableKey(list->item(row)->text()) == key)
-							list->item(row)->setIcon(icon);
-				};
-				for (const auto &process : choices)
-					if (!appIcons->contains(gameExecutableKey(process.executable)))
-						apply(gameExecutableKey(process.executable),
-						      applicationIcon(process.executable));
-				loadApplicationIcons(guard.data(), program, choices,
-						     [choices, apply](int index, const QIcon &icon) {
-							     apply(gameExecutableKey(choices[index].executable), icon);
-						     });
-			});
+		const auto discoverIcons = [populateIcons, manager, list] {
+			populateIcons(manager, list);
 		};
 		const auto refresh = [list, filenamePanel, content, empty, appIcons, discoverIcons,
 				      manager](const QString &selected = QString()) {
@@ -724,6 +807,9 @@ void FolderDock::editPresets()
 		auto *remove = new PluginUi::StableButton(tr("Remove selected"), manager);
 		remove->setObjectName("removeIgnoredApplication");
 		remove->setEnabled(false);
+		auto *choose = new PluginUi::StableButton(tr("Choose running applications…"), manager);
+		choose->setObjectName("chooseIgnoredApplications");
+		actions->addWidget(choose);
 		actions->addWidget(add);
 		actions->addWidget(remove);
 		actions->addStretch();
@@ -757,14 +843,13 @@ void FolderDock::editPresets()
 				list->setFocus(Qt::OtherFocusReason);
 			}
 		});
-		auto *saveHint = new QLabel(tr("Use Save changes in the settings window to apply this list."), manager);
+		auto *saveHint = new QLabel(tr("Select Save changes in Settings to apply this list."), manager);
 		saveHint->setObjectName("ignoredApplicationsSaveHint");
 		saveHint->setProperty("secondaryText", true);
 		saveHint->setWordWrap(true);
 		layout->addWidget(saveHint);
 		auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, manager);
-		auto *choose = buttons->addButton(tr("Choose running applications…"), QDialogButtonBox::ActionRole);
-		choose->setObjectName("chooseIgnoredApplications");
+
 		connect(choose, &QPushButton::clicked, manager, [this, manager, filenamePanel, refresh] {
 			pickIgnoredApplications(manager, filenamePanel->ignoredApplications(),
 						[filenamePanel, refresh](const QStringList &names) {
@@ -797,19 +882,6 @@ void FolderDock::editPresets()
 			});
 		}
 	});
-	inspector->setGlobalWidget(filenamePanel);
-	filenamePanel->setUnmatchedExpanded(unmatchedExpanded_);
-	connect(filenamePanel, &FilenameWorkspace::disclosureChanged, dialog,
-		[this, filenamePanel, windowSizer](bool expanded) {
-			const bool previous = unmatchedExpanded_;
-			unmatchedExpanded_ = expanded;
-			if (!saveLocations()) {
-				unmatchedExpanded_ = previous;
-				const QSignalBlocker blocker(filenamePanel);
-				filenamePanel->setUnmatchedExpanded(previous);
-			}
-			windowSizer->requestFit(true);
-		});
 	connect(filenamePanel, &FilenameWorkspace::changed, windowSizer, [windowSizer] { windowSizer->requestFit(); });
 	connect(inspector, &PresetInspector::selectionChanged, windowSizer,
 		[windowSizer] { windowSizer->requestFit(); });
@@ -916,8 +988,9 @@ void FolderDock::editPresets()
 			return snapshot() != *baseline || filenamePanel->mode() != *baselineMode ||
 			       filenamePanel->snapshot().encode() != *baselineNaming;
 		});
-	dialog->hasUnsavedChanges = [dirtyCheck] {
-		return dirtyCheck->dirty();
+	dialog->hasUnsavedChanges = [this, dirtyCheck, autoSwitch, behavior, display] {
+		return display->checkedId() != int(compactMode_) || autoSwitch->isChecked() != gameAuto_->isChecked() ||
+		       behavior->checkedId() != static_cast<int>(recordingMode_) || dirtyCheck->dirty();
 	};
 	const auto invalidateDraft = [dirtyCheck] {
 		dirtyCheck->invalidate();
@@ -955,7 +1028,7 @@ void FolderDock::editPresets()
 		}
 		inspector->setActivePresetId(active);
 	};
-	auto updateActions = [this, dialog, buttons, saveUse, inspector, selectionChanged, updateActive] {
+	auto updateActions = [this, dialog, buttons, saveUse, tabs, inspector, selectionChanged, updateActive] {
 		selectionChanged();
 		updateActive();
 		const bool busy = dialog->property("savingPresets").toBool() || operation_ != Operation::Idle;
@@ -968,11 +1041,22 @@ void FolderDock::editPresets()
 					  28);
 		const auto row = inspector->currentRow();
 		const auto name = row >= 0 && inspector->item(row, 0) ? inspector->item(row, 0)->text() : QString();
-		saveUse->setText(tr("Use %1 and close").arg(QString(name).replace("&", "&&")));
+		saveUse->setVisible(row >= 0 && tabs->currentIndex() == 0);
+		const auto action = dirty ? tr("Save all && use %1") : tr("Use %1 and close");
+		const auto label = name.trimmed().isEmpty() ? tr("selected preset") : name;
+		const auto shortName = saveUse->fontMetrics().elidedText(label, Qt::ElideMiddle, 180);
+		saveUse->setText(action.arg(QString(shortName).replace("&", "&&")));
+		saveUse->setAccessibleName(QString(action).replace("&&", "&").arg(label));
 		const auto reason = unavailableReason(true);
 		saveUse->setEnabled(row >= 0 && !busy && reason.isEmpty());
-		saveUse->setToolTip(tr("Save all settings edits, activate %1, and close this window.").arg(name));
+		saveUse->setToolTip((dirty ? tr("Save changes from all tabs, use %1 and close Settings.")
+					   : tr("Use %1 and close Settings."))
+					    .arg(label));
 	};
+	connect(behavior, &QButtonGroup::idClicked, dialog, updateActions);
+	connect(display, &QButtonGroup::idClicked, dialog, updateActions);
+	connect(autoSwitch, &QPushButton::toggled, dialog, updateActions);
+	connect(tabs, &QTabWidget::currentChanged, dialog, updateActions);
 	connect(inspector->model(), &QStandardItemModel::itemChanged, dialog, updateActions);
 	connect(inspector, &PresetInspector::selectionChanged, dialog, updateActions);
 	connect(filenamePanel, &FilenameWorkspace::changed, dialog, updateActions);
@@ -1000,7 +1084,18 @@ void FolderDock::editPresets()
 	});
 	activeTimer->start();
 	updateActions();
-	const auto reportError = [inspector, error](int row, int column, const QString &message) {
+	constexpr int unmatchedRow = -2;
+	auto *unmatchedError = filenamePanel->findChild<QLabel *>("unmatchedError");
+	const auto reportError = [tabs, inspector, error, unmatchedError](int row, int column, const QString &message) {
+		if (row == unmatchedRow) {
+			tabs->setCurrentIndex(1);
+			unmatchedError->setText(message);
+			unmatchedError->show();
+			QAccessibleEvent event(unmatchedError, QAccessible::Alert);
+			QAccessible::updateAccessibility(&event);
+			return;
+		}
+		tabs->setCurrentIndex(0);
 		if (row >= 0)
 			inspector->selectPreset(row, column);
 		inspector->showValidation(row >= 0 ? column : -1, message);
@@ -1008,13 +1103,18 @@ void FolderDock::editPresets()
 		QAccessible::updateAccessibility(&event);
 	};
 	const auto save = [this, dialog, inspector, reportError, baseline, baselineMode, baselineNaming, dirtyCheck,
-			   snapshot, filenamePanel, updateActions, finishActivation](bool activateSelected) {
+			   snapshot, filenamePanel, updateActions, finishActivation, autoSwitch, behavior, display,
+			   tabs](bool activateSelected) {
 		const int selectedRow = inspector->currentRow();
 		const auto draftMode = filenameNamingModeFromValue(filenamePanel->mode());
 		const auto draftNaming = filenamePanel->snapshot();
-		const auto namingError = Filenames::validate(draftNaming);
+		Filenames::InvalidRule invalid;
+		const auto namingError = Filenames::validate(draftNaming, &invalid);
 		if (!namingError.isEmpty()) {
-			reportError(-1, 0, namingError);
+			reportError(Filenames::validateUnmatched(draftNaming).isEmpty() ? -1 : unmatchedRow, 0,
+				    namingError);
+			if (!invalid.presetId.isEmpty())
+				filenamePanel->focusInvalidRule(invalid);
 			return;
 		}
 		QList<QPair<QString, QString>> entries;
@@ -1067,57 +1167,59 @@ void FolderDock::editPresets()
 		}
 		auto bindings = std::make_shared<QHash<QString, FolderVolume>>(volumes_);
 		const auto revision = profileRevision_;
-		const auto generation = ++selectionGeneration_;
 		const QPointer<QDialog> guard(dialog);
 		const auto originalDestination = destinationIdentity();
-		const auto valid = [this, guard, inspector, reportError, revision, generation, originalDestination,
-				    updateActions] {
-			if (!guard || revision != profileRevision_ || generation != selectionGeneration_ ||
-			    shuttingDown_)
+		const auto setSaving = [dialog, tabs, updateActions](bool saving) {
+			dialog->setProperty("savingPresets", saving);
+			tabs->setEnabled(!saving);
+			updateActions();
+		};
+		const auto valid = [this, guard, reportError, revision, originalDestination, setSaving] {
+			if (!guard || guard != editor_ || revision != profileRevision_ || shuttingDown_)
 				return false;
 			if (originalDestination != destinationIdentity()) {
 				editorProbe_->cancel();
-				++selectionGeneration_;
-				guard->setProperty("savingPresets", false);
-				inspector->setEnabled(true);
-				if (auto *mode = guard->findChild<FilenameWorkspace *>("filenameSettingsPanel"))
-					mode->setEnabled(true);
-				for (auto *button : guard->findChildren<QPushButton *>())
-					button->setEnabled(true);
-				updateActions();
+				setSaving(false);
 				reportError(-1, 0, tr("OBS output settings changed. Please save the presets again."));
 				return false;
 			}
 			return true;
 		};
-		auto finish = [this, guard, inspector, reportError, entries, bindings, gameEntries, labelEntries,
-			       activateSelected, selectedRow, revision, generation, valid, baseline, baselineMode,
-			       baselineNaming, dirtyCheck, draftNaming, snapshot, draftMode, updateActions,
-			       finishActivation] {
+		auto finish = [this, guard, setSaving, autoSwitch, behavior, display, inspector, reportError, entries,
+			       bindings, gameEntries, labelEntries, activateSelected, selectedRow, valid, baseline,
+			       baselineMode, baselineNaming, dirtyCheck, draftNaming, snapshot, draftMode,
+			       updateActions, finishActivation] {
 			if (!valid())
 				return;
 			auto *dialog = guard.data();
-			guard->setProperty("savingPresets", false);
-			inspector->setEnabled(true);
-			if (auto *mode = guard->findChild<FilenameWorkspace *>("filenameSettingsPanel"))
-				mode->setEnabled(true);
-			for (auto *button : dialog->findChildren<QPushButton *>())
-				button->setEnabled(true);
+			setSaving(false);
 			const auto previousMode = filenameMode_;
+			const auto previousBehavior = recordingMode_;
+			const bool compact = display->checkedId() == 1;
+			const bool previousAuto = gameAuto_->isChecked();
+			const QSignalBlocker blockAuto(gameAuto_);
+			gameAuto_->setChecked(autoSwitch->isChecked());
+			recordingMode_ = static_cast<RecordingMode>(behavior->checkedId());
 			filenameMode_ = draftMode;
-			const bool saved =
-				saveLocations(&entries, bindings.get(), &gameEntries, &labelEntries, &draftNaming);
+			const bool saved = saveLocations(&entries, bindings.get(), &gameEntries, &labelEntries,
+							 &draftNaming, &compact);
 
 			if (!saved) {
 				filenameMode_ = previousMode;
+				recordingMode_ = previousBehavior;
+				gameAuto_->setChecked(previousAuto);
 				updateActions();
 				reportError(-1, 0, notice_);
 				return;
 			}
+			if (compact != compactMode_)
+				applyDisplayMode(compact);
 			locations_ = entries;
 			games_ = gameEntries;
 			filenameLabels_ = labelEntries;
 			filenameSettings_ = draftNaming;
+			++gameScanGeneration_;
+			gameRetryAt_ = 0;
 			fallbackExecutable_.clear();
 			fallbackObservedAt_ = 0;
 			updateReplayFilename();
@@ -1149,14 +1251,7 @@ void FolderDock::editPresets()
 				finishActivation();
 			}
 		};
-		dialog->setProperty("savingPresets", true);
-		inspector->setEnabled(false);
-		filenamePanel->setEnabled(false);
-		for (auto *button : dialog->findChildren<QPushButton *>())
-			button->setEnabled(false);
-		// Cancel and title-bar close remain available while folder checks run.
-		if (auto *actions = dialog->findChild<QDialogButtonBox *>("presetActions"))
-			actions->button(QDialogButtonBox::Cancel)->setEnabled(true);
+		setSaving(true);
 
 		auto probeEntries = entries;
 		if (draftNaming.unmatchedCustomFolder || draftNaming.unmatchedGameFolders)
@@ -1165,8 +1260,8 @@ void FolderDock::editPresets()
 									     : draftNaming.unmatchedFolder});
 		auto next = std::make_shared<std::function<void(int)>>();
 		const std::weak_ptr<std::function<void(int)>> weak = next;
-		*next = [this, guard, inspector, reportError, entries, probeEntries, bindings, finish, revision,
-			 generation, weak, valid, updateActions](int row) {
+		*next = [this, guard, reportError, entries, probeEntries, bindings, finish, weak, valid,
+			 setSaving](int row) {
 			if (!valid())
 				return;
 			if (row >= probeEntries.size()) {
@@ -1186,19 +1281,13 @@ void FolderDock::editPresets()
 				if (existing.second == entry.second)
 					known = true;
 			auto continuation = weak.lock();
-			const auto done = [this, guard, inspector, reportError, entry, row, known, unmatched, bindings,
-					   continuation, revision, generation, valid, updateActions](FolderHealth h) {
+			const auto done = [guard, reportError, entry, row, known, unmatched, bindings, continuation,
+					   valid, setSaving](FolderHealth h) {
 				if (!valid())
 					return;
 				if (!known && !h.accessible) {
-					guard->setProperty("savingPresets", false);
-					inspector->setEnabled(true);
-					if (auto *mode = guard->findChild<FilenameWorkspace *>("filenameSettingsPanel"))
-						mode->setEnabled(true);
-					for (auto *button : guard->findChildren<QPushButton *>())
-						button->setEnabled(true);
-					updateActions();
-					reportError(unmatched ? -1 : row, 1, h.error);
+					setSaving(false);
+					reportError(unmatched ? unmatchedRow : row, 1, h.error);
 					if (unmatched)
 						guard->findChild<QLineEdit *>("unmatchedFolderPath")->setFocus();
 					return;
@@ -1238,17 +1327,19 @@ void FolderDock::editPresets()
 		if (saveUse->isEnabled())
 			activate(false);
 	});
-	connect(dialog, &QDialog::finished, this, [this, dialog, inspector] {
+	connect(dialog, &QDialog::finished, this, [this, dialog, inspector, activeTimer] {
+		if (editor_ != dialog)
+			return;
+		// Release controls now. Deferred deletion can happen after a new editor opens.
+		activeTimer->stop();
+		editor_.clear();
+		dialog->deleteLater();
 		editorProbe_->cancel();
 		if (dialog->property("activatingPreset").toBool())
 			cancelRecordingHandoff();
-		++selectionGeneration_;
 		presetGeometry_ = dialog->saveGeometry();
 		presetSplitter_ = inspector->splitterState();
 		saveLocations();
-	});
-	connect(dialog, &QObject::destroyed, this, [this] {
-		editor_.clear();
 		refresh();
 	});
 	PluginUi::apply(dialog, PluginUi::appearance(this));

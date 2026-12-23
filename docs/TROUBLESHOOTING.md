@@ -14,7 +14,7 @@
 
 ## Presets and game detection
 
-**Selecting a preset edits it.** Use **Use [preset name] and close** to save and activate, or double-click to activate while keeping the manager open. **Save changes** saves without activating or closing. **Close** changes to **Cancel** while edits are pending; Cancel discards those drafts, not completed switches. **In use** marks the confirmed destination.
+**Selecting a preset edits it.** Select **Use [preset name] and close** to activate it. With pending edits, **Save all & use [preset name]** saves changes on every tab before activating. Double-clicking also saves and activates the preset but leaves Settings open. **Save changes** saves without activating or closing. **Close** changes to **Cancel** while edits are pending; Cancel discards those drafts, not completed switches. **In use** marks the confirmed destination.
 
 If a preset cannot be saved, correct its highlighted field: use a unique name and an absolute path, or browse with **Choose…**. Saving a valid new/changed path creates missing folders.
 
@@ -43,7 +43,7 @@ For a missing filename label, check the active preset and the correct **Recordin
 
 Auto needs a usable name. Windows can detect a foreground application; Linux and Flatpak need an unambiguous game process. A filename label or linked executable takes priority over fresh detection. Without a usable name, Auto keeps OBS naming.
 
-To restore button labels, choose **About & Updates → Dock display → Full**. Compact uses icons with tooltips across the dock. Both follow OBS's appearance settings.
+To restore button labels, choose **Settings → General → Dock appearance → Full**, then **Save changes**. Compact uses icons with tooltips across the dock. Both follow OBS's appearance settings.
 
 ## Report an issue
 

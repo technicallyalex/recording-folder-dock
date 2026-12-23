@@ -242,7 +242,7 @@ Settings presetOnly(const Settings &settings)
 	result.templates.clear();
 	return result;
 }
-QString validate(const Settings &settings)
+QString validateUnmatched(const Settings &settings)
 {
 	if (settings.unmatchedConfigured) {
 		if (settings.unmatchedGameFolders && (settings.unmatchedGameParent.trimmed().isEmpty() ||
@@ -262,6 +262,16 @@ QString validate(const Settings &settings)
 					.arg(replay ? tr("Saved replays") : tr("Recordings"), error);
 		}
 	}
+	return {};
+}
+
+QString validate(const Settings &settings, InvalidRule *invalid)
+{
+	if (invalid)
+		*invalid = {};
+	const auto error = validateUnmatched(settings);
+	if (!error.isEmpty())
+		return error;
 	QStringList names;
 	for (const auto &t : settings.templates) {
 		if (t.name.trimmed().isEmpty() || t.name.size() > 80 ||
@@ -292,9 +302,12 @@ QString validate(const Settings &settings)
 			} else if (r.source != "obs" && r.source != "global" && r.source != "game" &&
 				   r.source != "auto")
 				error = tr("Choose a valid filename rule.");
-			if (!error.isEmpty())
+			if (!error.isEmpty()) {
+				if (invalid)
+					*invalid = {i.key(), output != 0};
 				return tr("%1 — %2: %3")
 					.arg(name, output ? tr("Saved replays") : tr("Recordings"), error);
+			}
 		}
 	}
 	return {};

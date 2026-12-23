@@ -35,6 +35,7 @@
 #include <QKeyEvent>
 #include <QEnterEvent>
 #include <QPainter>
+#include <QTabWidget>
 #include <QFocusEvent>
 #include <QSplitter>
 #include <QScrollArea>
@@ -192,7 +193,8 @@ int main(int argc, char **argv)
 	const QString settingsFile = temp.filePath("settings.ini");
 	{
 		QSettings settings(settingsFile, QSettings::IniFormat);
-		settings.setValue("autoStop", true);
+		settings.setValue("autoGame", true);
+		settings.setValue("autoStop", false);
 		settings.setValue("dockCompact", qEnvironmentVariableIsSet("RFD_CAPTURE_COMPACT"));
 		settings.setValue("recentPaths", QStringList{current, QDir(sampleRoot).filePath("Test 2"),
 							     QDir(sampleRoot).filePath("Highlights")});
@@ -218,10 +220,13 @@ int main(int argc, char **argv)
 					     {"AnotherGame.exe", false}},
 					    true};
 		});
+		// Sample presets must never trigger automatic folder changes on the host.
+		dock.findChild<QTimer *>("gamePoll")->stop();
 		dock.resize(360, 300);
 		dock.show();
 		QApplication::processEvents();
 		dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
+		dock.findChild<QPushButton *>("presets")->setText("Game capture");
 		auto capture = [&output, &ok](QWidget *widget, const QString &name) {
 			if (qobject_cast<QDialog *>(widget))
 				widget->activateWindow();
@@ -232,6 +237,12 @@ int main(int argc, char **argv)
 		dock.resize(dock.minimumWidth(), dock.minimumHeight());
 		QApplication::processEvents();
 		capture(&dock, "dock-overview");
+		if (!dock.property("rfdCompactDock").toBool()) {
+			dock.resize(400, dock.minimumHeight());
+			QApplication::processEvents();
+			dock.resize(400, dock.minimumHeight());
+			capture(&dock, "dock-standard");
+		}
 		if (!dock.property("rfdCompactDock").toBool()) {
 			dock.resize(900, dock.minimumHeight());
 			capture(&dock, "dock-wide");
@@ -248,9 +259,8 @@ int main(int argc, char **argv)
 			statePainter.drawText(QRect(column * stateWidth, 0, stateWidth - 10, 24), Qt::AlignCenter,
 					      QStringList{"Normal", "Hover", "Pressed"}[column]);
 		int stateY = 28;
-		for (const auto &name :
-		     {"chooseFolder", "openFolder", "editPresets", "presets", "recents", "autoGamePreset",
-		      "keepRecording", "automaticFolderChange", "autoResumeRecording", "aboutUpdatesButton"}) {
+		for (const auto &name : {"chooseFolder", "openFolder", "editPresets", "presets", "recents",
+					 "autoGamePreset", "aboutUpdatesButton"}) {
 			auto *control = dock.findChild<QPushButton *>(name);
 			const bool enabled = control->isEnabled();
 			control->setEnabled(true);
@@ -304,7 +314,7 @@ int main(int argc, char **argv)
 		capture(&dock, "dock-short-footer");
 		dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
 		dockScroll->verticalScrollBar()->setValue(0);
-		for (const auto &name : {"autoGamePreset", "automaticFolderChange"}) {
+		for (const auto &name : {"autoGamePreset"}) {
 			auto *button = dock.findChild<QPushButton *>(name);
 			QToolTip::showText(button->mapToGlobal(QPoint(0, 0)), button->toolTip(), button);
 			for (auto *window : QApplication::topLevelWidgets())
@@ -350,6 +360,9 @@ int main(int argc, char **argv)
 		editor->findChild<PresetInspector *>("presetInspector")->setActiveFolder(current);
 		editor->resize(1040, 660);
 		capture(editor, "presets");
+		auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
+		tabs->setCurrentIndex(2);
+		capture(editor, "general");
 		editor->findChild<QPushButton *>("ignoredApplications")->click();
 		auto *firstSelection = editor->findChild<QDialog *>("ignoredApplicationsSelection");
 		capture(firstSelection, "ignored-first-open");
@@ -462,13 +475,11 @@ int main(int argc, char **argv)
 			applicationPicker->reject();
 		ignored->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-		auto *disclosure = editor->findChild<QToolButton *>("unmatchedDisclosure");
-		disclosure->click();
-		capture(editor, "presets-collapsed");
-		disclosure->click();
-		capture(editor, "presets-expanded");
+		tabs->setCurrentIndex(0);
 		editor->resize(editor->minimumSize());
 		capture(editor, "presets-minimum");
+		tabs->setCurrentIndex(1);
+		capture(editor, "without-preset");
 
 		auto *unmatchedRecording = editor->findChild<QComboBox *>("unmatchedRecordingRule");
 		auto *unmatchedReplay = editor->findChild<QComboBox *>("unmatchedReplayRule");
@@ -477,14 +488,23 @@ int main(int argc, char **argv)
 		editor->findChild<QLineEdit *>("unmatchedFolderPath")->setText("D:/Game Capture/Other games");
 		unmatchedRecording->setCurrentIndex(unmatchedRecording->findData("auto"));
 		unmatchedReplay->setCurrentIndex(unmatchedReplay->findData("custom"));
-		editor->findChild<QLineEdit *>("unmatchedReplayPattern")->setText("Highlights_%CCYY-%MM-%DD_{counter}");
+		editor->findChild<QLineEdit *>("unmatchedReplayPattern")
+			->setText("{game}_Highlights_%CCYY-%MM-%DD_{counter}");
 		capture(editor, "without-preset-options");
 		unmatchedFolderSource->setCurrentIndex(unmatchedFolderSource->findData("game"));
-		editor->findChild<QLineEdit *>("unmatchedFolderPath")->setText("/home/obsqa/Recordings");
+		editor->findChild<QLineEdit *>("unmatchedFolderPath")
+			->setText(QDir::toNativeSeparators(
+#ifdef Q_OS_WIN
+				"D:/Recordings"
+#else
+				"/home/obsqa/Recordings"
+#endif
+				));
 		capture(editor, "unmatched-game-folders");
 		unmatchedFolderSource->setCurrentIndex(unmatchedFolderSource->findData("current"));
 		unmatchedRecording->setCurrentIndex(unmatchedRecording->findData("obs"));
 		unmatchedReplay->setCurrentIndex(unmatchedReplay->findData("obs"));
+		tabs->setCurrentIndex(0);
 
 		const auto savedLabel = fixture->item(0, 3)->text();
 		const auto linkedGame = fixture->item(0, 2)->text();

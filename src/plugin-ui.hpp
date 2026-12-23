@@ -100,11 +100,13 @@ public:
 
 class ResponsiveActions final : public QObject {
 public:
-	ResponsiveActions(QWidget *content, QBoxLayout *layout, QWidget *first, QWidget *second)
+	ResponsiveActions(QWidget *content, QBoxLayout *layout, QWidget *first, QWidget *second,
+			  int preferredCharacters = 0)
 		: QObject(content),
 		  layout_(layout),
 		  first_(first),
-		  second_(second)
+		  second_(second),
+		  preferredCharacters_(preferredCharacters)
 	{
 		content->installEventFilter(this);
 	}
@@ -116,8 +118,10 @@ protected:
 			auto *content = static_cast<QWidget *>(object);
 			const auto margins = content->layout()->contentsMargins();
 			const int available = content->width() - margins.left() - margins.right();
-			const int required = qMax(first_->minimumSizeHint().width(), first_->sizeHint().width()) +
-					     second_->minimumSizeHint().width() + layout_->spacing();
+			const int preferred = preferredCharacters_ * first_->fontMetrics().averageCharWidth();
+			const int required =
+				qMax(preferred, qMax(first_->minimumSizeHint().width(), first_->sizeHint().width())) +
+				second_->minimumSizeHint().width() + layout_->spacing();
 			const auto direction = available < required ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight;
 			if (layout_->direction() != direction)
 				layout_->setDirection(direction);
@@ -128,6 +132,7 @@ protected:
 private:
 	QBoxLayout *layout_;
 	QWidget *first_, *second_;
+	int preferredCharacters_;
 };
 class StableButton : public QPushButton {
 public:
@@ -179,7 +184,8 @@ protected:
 			glyph.paint(&painter,
 				    QRect(start, (height() - iconSize().height()) / 2, iconSize().width(),
 					  iconSize().height()),
-				    Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+				    Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled,
+				    isChecked() ? QIcon::On : QIcon::Off);
 		painter.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled,
 					       isChecked() ? QPalette::HighlightedText : QPalette::ButtonText));
 		painter.drawText(QRect(start + iconWidth, 0, labelWidth, height()),
@@ -245,13 +251,9 @@ QToolButton#presetMenuButton { background: transparent; border: none; padding: 0
 QToolButton#presetMenuButton:hover { background: %5; }
 QTabWidget#settingsTabs::pane { border: 1px solid %4; border-radius: 4px; background: %2; }
 QTabBar::tab { color: %1; background: %2; border: 1px solid %4; padding: 7px 14px; margin-right: 3px; }
-QTabBar::tab:selected { background: %3; border-bottom-color: %3; }
+QTabBar::tab:selected { background: %3; border-bottom: 2px solid #548bff; }
 QTabBar::tab:focus { border-color: #7fa7ff; }
 QFrame#presetWorkspacePanel { border: 1px solid %4; }
-QFrame#unmatchedFilenameSection { border: 1px solid %4; }
-QToolButton#unmatchedDisclosure { background: transparent; border: 1px solid transparent; padding: 2px 3px; font-weight: 600; }
-QToolButton#unmatchedDisclosure:hover { background: %3; }
-QToolButton#unmatchedDisclosure:focus { border-color: #7fa7ff; }
 QGroupBox#presetsPanel, QGroupBox#globalFilenamePanel { background: %2; color: %1; border: 1px solid %4; border-radius: 6px; margin-top: 9px; font-weight: 600; }
 QGroupBox#presetsPanel::title, QGroupBox#globalFilenamePanel::title { subcontrol-origin: margin; left: 12px; padding: 0 5px; }
 QGroupBox QLabel, QGroupBox QLineEdit, QGroupBox QComboBox { font-weight: normal; }
@@ -278,6 +280,7 @@ QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px soli
 QLineEdit#unmatchedFolderPath:disabled { color: %6; background: %2; }
 QLineEdit:focus, QComboBox:focus { border-color: #7fa7ff; }
 QLineEdit#presetCellEditor { background: %3; color: %1; border: 2px solid #7fa7ff; border-radius: 2px; padding: 2px 4px; selection-background-color: #2856cf; selection-color: white; }
+QRadioButton[switchOption="true"] { color: %1; spacing: 8px; padding: 2px 0; font-weight: 600; }
 QRadioButton::indicator { width: 12px; height: 12px; border: 1px solid %6; border-radius: 7px; background: %2; }
 QRadioButton::indicator:checked { border-color: #6687e1; background: qradialgradient(cx:0.5,cy:0.5,radius:0.5,fx:0.5,fy:0.5,stop:0 white,stop:0.35 white,stop:0.4 #2856cf,stop:1 #2856cf); }
 QRadioButton::indicator:disabled { border-color: %4; }
@@ -292,7 +295,7 @@ QListView#presetList::item:selected { background: #2856cf; color: white; }
 QListView#presetList::item:focus { border: 1px solid #7fa7ff; }
 QWidget#filenameSettingsPanel { border-top: 1px solid %4; background: %3; }
 QLabel#presetSelectionHeading { font-weight: 600; }
-QLabel#presetError, QLabel#templateError { color: RFD_ERROR; }
+QLabel#unmatchedError, QLabel#presetError, QLabel#templateError { color: RFD_ERROR; }
 QListView#presetList::item:selected:focus { border: 1px solid RFD_SELECTED_FOCUS; }
 QScrollArea#presetManagerScroll, QScrollArea#presetDetailsScroll { border: none; background: %2; }
 QSplitter#presetSplitter::handle { background: transparent; width: 6px; }
@@ -425,7 +428,7 @@ public:
 	bool hasHeightForWidth() const override { return true; }
 	int heightForWidth(int width) const override
 	{
-		return qMax(32, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 84), 1000), Qt::TextWordWrap,
+		return qMax(32, fontMetrics().boundingRect(QRect(0, 0, qMax(70, width - 66), 1000), Qt::TextWordWrap,
 							   text())
 						.height() +
 					8);
@@ -471,18 +474,17 @@ protected:
 			p.drawRoundedRect(rect().adjusted(0, 1, -1, -1), 4, 4);
 		}
 		const int cy = height() / 2;
-		icon().paint(&p, QRect(4, cy - 10, 20, 20), Qt::AlignCenter,
-			     isEnabled() ? QIcon::Normal : QIcon::Disabled);
 		p.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
-		p.drawText(QRect(32, 4, width() - 84, height() - 8), Qt::AlignVCenter | Qt::TextWordWrap, text());
-		const QRectF track(width() - 44, cy - 10, 40, 20);
+		p.drawText(QRect(58, 4, width() - 66, height() - 8), Qt::AlignVCenter | Qt::TextWordWrap, text());
+		const QRectF track(8, cy - 10, 40, 20);
 		p.setPen(Qt::NoPen);
-		p.setBrush(isChecked() ? palette().color(QPalette::Highlight) : palette().color(QPalette::Light));
+		const auto offTrack = palette().color(QPalette::Window).lightness() < 128 ? QColor("#656870")
+											  : QColor("#757880");
+		p.setBrush(isChecked() ? palette().color(QPalette::Highlight) : offTrack);
 		if (!isEnabled())
 			p.setOpacity(0.5);
 		p.drawRoundedRect(track, 10, 10);
-		p.setBrush(isChecked() ? palette().color(QPalette::HighlightedText)
-				       : palette().color(QPalette::WindowText));
+		p.setBrush(isChecked() ? palette().color(QPalette::HighlightedText) : QColor(Qt::white));
 		p.drawEllipse(QPointF(track.left() + (isChecked() ? 30 : 10), cy), 8, 8);
 		p.setOpacity(1);
 		if (hasFocus()) {

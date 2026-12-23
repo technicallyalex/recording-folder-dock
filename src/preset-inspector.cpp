@@ -209,7 +209,9 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 		fieldRow->addWidget(label);
 		section->addLayout(fieldRow);
 		if (column == 1) {
-			auto *row = new QHBoxLayout;
+			auto *group = new PluginUi::ScrollContent;
+			auto *row = new QHBoxLayout(group);
+			row->setContentsMargins(0, 0, 0, 0);
 			row->setSpacing(6);
 			row->addWidget(edit, 1);
 			browse_ = new PluginUi::StableButton(tr("Choose…"), content);
@@ -217,7 +219,8 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 			browse_->setAccessibleName(tr("Choose folder for selected preset"));
 			DockIcons::set(browse_, DockIcons::Folder);
 			row->addWidget(browse_);
-			fieldRow->addLayout(row, 1);
+			new PluginUi::ResponsiveActions(group, row, edit, browse_);
+			fieldRow->addWidget(group, 1);
 		} else if (column == 2) {
 			auto *group = new PluginUi::ScrollContent;
 			auto *row = new QHBoxLayout(group);
@@ -228,7 +231,7 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 			auto *tools = new QHBoxLayout(actions);
 			tools->setContentsMargins(0, 0, 0, 0);
 			tools->setSpacing(4);
-			link_ = new PluginUi::StableButton(tr("Link game…"), actions);
+			link_ = new PluginUi::StableButton(tr("Link running game…"), actions);
 			link_->setObjectName("linkRunningGame");
 			link_->setAccessibleName(tr("Link running game to selected preset"));
 			DockIcons::set(link_, DockIcons::Gamepad);
@@ -263,9 +266,7 @@ PresetInspector::PresetInspector(int rows, QWidget *parent) : QWidget(parent)
 	fields_[2]->setPlaceholderText(tr("No game linked"));
 	fields_[3]->setPlaceholderText(tr("Optional game name"));
 	fields_[3]->setToolTip(tr("Optional name for game-based filenames and the {game} or {label} tokens."));
-	auto *filenameHint = new QLabel(
-		tr("Linked-game naming uses the executable when blank; custom patterns can use the preset name."),
-		content);
+	auto *filenameHint = new QLabel(tr("Use this name in place of the game’s executable name."), content);
 	filenameHint->setObjectName("secondaryText");
 	filenameHint->setWordWrap(true);
 	sections_[3]->addWidget(filenameHint);
@@ -560,9 +561,9 @@ int PresetInspector::contentMinimumHeight(int width) const
 	}
 	return height;
 }
-void PresetInspector::setGlobalWidget(QWidget *widget)
+void PresetInspector::setHeaderWidget(QWidget *widget)
 {
-	outer_->insertWidget(1, widget);
+	outer_->insertWidget(0, widget);
 }
 
 void PresetInspector::setActivePresetId(const QString &id)

@@ -55,4 +55,8 @@ jobs:
           test -f "$notes"
           gh release create "$RELEASE_TAG" release/* --verify-tag --draft \
             --title "Recording Folder Dock $RELEASE_TAG" --notes-file "$notes"
-          gh release edit "$RELEASE_TAG" --draft=false --latest
+          if [[ "$RELEASE_TAG" == *-rc.* ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false
+          else
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          fi

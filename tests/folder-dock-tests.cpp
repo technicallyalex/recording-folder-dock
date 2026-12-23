@@ -11,11 +11,12 @@
 #include <QApplication>
 #include <QMainWindow>
 #include <QDockWidget>
+#include <QFrame>
 #include <QSettings>
 #include <QComboBox>
 #include <QTabWidget>
-#include <QButtonGroup>
 #include <QCheckBox>
+#include <QButtonGroup>
 #include "filename-workspace.hpp"
 #include "draft-state-cache.hpp"
 #include "replay-filenames.hpp"
@@ -92,6 +93,33 @@ void check(bool condition, const char *message)
 		std::fprintf(stderr, "FAIL: %s\n", message);
 		std::exit(1);
 	}
+}
+QString recordingChoice(FolderDock &dock, const char *select = nullptr)
+{
+	dock.findChild<QPushButton *>("editPresets")->click();
+	auto *editor = dock.findChild<QDialog *>("presetEditor");
+	check(editor != nullptr, "open settings for recording behavior");
+	editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(2);
+	if (select) {
+		auto *choice = editor->findChild<QRadioButton *>(select);
+		if (!choice->isChecked()) {
+			choice->click();
+			auto *save = editor->findChild<QPushButton *>("presetSaveChanges");
+			check(save->isEnabled(), "behavior change enables save");
+			save->click();
+			check(!save->isEnabled(), "behavior saved");
+		}
+	}
+	QString result;
+	for (const auto *id : {"keepRecording", "automaticFolderChange", "autoResumeRecording"}) {
+		if (editor->findChild<QRadioButton *>(id)->isChecked()) {
+			check(result.isEmpty(), "recording behavior is exclusive");
+			result = id;
+		}
+	}
+	editor->reject();
+	QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	return result;
 }
 QString get(const char *section, const char *key)
 {
@@ -260,11 +288,11 @@ int main(int argc, char **argv)
 			toggle.setAttribute(Qt::WA_UnderMouse, false);
 			QEvent leave(QEvent::Leave);
 			QApplication::sendEvent(&toggle, &leave);
-			const auto track = toggle.grab().toImage().pixelColor(toggle.width() - 24, toggle.height() / 2);
+			const auto track = toggle.grab().toImage().pixelColor(28, toggle.height() / 2);
 			toggle.setAttribute(Qt::WA_UnderMouse, true);
 			QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5));
 			QApplication::sendEvent(&toggle, &enter);
-			check(toggle.grab().toImage().pixelColor(toggle.width() - 24, toggle.height() / 2) == track &&
+			check(toggle.grab().toImage().pixelColor(28, toggle.height() / 2) == track &&
 				      toggle.isChecked() == checked,
 			      "hover preserves the switch on/off indicator in both themes");
 		}
@@ -283,18 +311,62 @@ int main(int argc, char **argv)
 		dock.show();
 		app.processEvents();
 		check(dock.property("rfdCompactDock").toBool(), "compact mode restores across OBS sessions");
-		check(dock.findChild<QPushButton *>("autoResumeRecording")->isChecked() &&
-			      !dock.findChild<QPushButton *>("automaticFolderChange")->isChecked(),
+		check(recordingChoice(dock) == "autoResumeRecording",
 		      "explicit recording behavior wins over legacy toggles");
 
+		for (bool save : {false, true}) {
+			dock.findChild<QPushButton *>("editPresets")->click();
+			auto *editor = dock.findChild<QDialog *>("presetEditor");
+			auto *pages = editor->findChild<QTabWidget *>("settingsTabs");
+			pages->setCurrentIndex(0);
+			auto *toggle = editor->findChild<QPushButton *>("settingsAutoGame");
+			check(!toggle->isChecked(), "cancel restores automatic switching");
+			toggle->click();
+			pages->setCurrentIndex(2);
+			if (!save)
+				editor->findChild<QPushButton *>("dockDisplayFull")->click();
+			editor->findChild<QRadioButton *>("keepRecording")->click();
+			pages->setCurrentIndex(0);
+			check(toggle->isChecked() && !dock.findChild<QPushButton *>("autoGamePreset")->isChecked(),
+			      "switching tabs keeps draft settings separate from the dock");
+			if (save)
+				editor->findChild<QPushButton *>("presetSaveChanges")->click();
+			editor->findChild<QDialogButtonBox *>("presetActions")
+				->button(QDialogButtonBox::Cancel)
+				->click();
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			check(dock.property("rfdCompactDock").toBool(),
+			      "cancel preserves the previous dock appearance");
+			check(dock.findChild<QPushButton *>("autoGamePreset")->isChecked() == save &&
+				      QSettings(prefs, QSettings::IniFormat).value("recordingBehavior").toInt() ==
+					      (save ? 0 : 2),
+			      "save and cancel cover both settings tabs");
+		}
 		auto *preset = dock.findChild<QPushButton *>("presets");
+		const auto checkSections = [&] {
+			auto *folders = dock.findChild<QFrame *>("folderDivider");
+			auto *footer = dock.findChild<QFrame *>("footerDivider");
+			check(folders && footer && folders->isVisible() && footer->isVisible() &&
+				      dock.findChild<QPushButton *>("openFolder")->geometry().bottom() < folders->y() &&
+				      folders->y() < preset->y() &&
+				      dock.findChild<QPushButton *>("recents")->geometry().bottom() < footer->y() &&
+				      !dock.findChild<QAbstractButton *>("keepRecording"),
+			      "folder and footer dividers remain without recording controls");
+		};
+		checkSections();
 		auto *autoGame = dock.findChild<QPushButton *>("autoGamePreset");
 		auto *edit = dock.findChild<QPushButton *>("editPresets");
-		check(qAbs(preset->width() - autoGame->width()) <= 1 && qAbs(preset->width() - edit->width()) <= 1,
-		      "compact preset row uses equal proportions");
-		for (const auto &name :
-		     {"chooseFolder", "openFolder", "presets", "editPresets", "recents", "autoGamePreset",
-		      "keepRecording", "automaticFolderChange", "autoResumeRecording", "aboutUpdatesButton"}) {
+		auto checkPresetRow = [&] {
+			auto *recents = dock.findChild<QPushButton *>("recents");
+			check(preset->width() == recents->width() && preset->geometry().bottom() < edit->y() &&
+				      edit->y() == autoGame->y() && edit->geometry().right() < autoGame->x() &&
+				      autoGame->geometry().bottom() < recents->y(),
+			      "full-width selector above Settings and Auto, with Recents below");
+		};
+		checkPresetRow();
+		check(qAbs(edit->width() - autoGame->width()) <= 1, "compact preset actions use equal widths");
+		for (const auto &name : {"chooseFolder", "openFolder", "presets", "editPresets", "recents",
+					 "autoGamePreset", "aboutUpdatesButton"}) {
 			auto *button = dock.findChild<QPushButton *>(name);
 			check(button->property("rfdCompact").toBool() && !button->accessibleName().isEmpty() &&
 				      !button->toolTip().isEmpty(),
@@ -302,9 +374,8 @@ int main(int argc, char **argv)
 		}
 		for (int appearance : {0, 1, 2}) {
 			PluginUi::apply(&dock, appearance);
-			for (const auto &name :
-			     {"chooseFolder", "openFolder", "presets", "editPresets", "recents", "autoGamePreset",
-			      "keepRecording", "automaticFolderChange", "autoResumeRecording", "aboutUpdatesButton"}) {
+			for (const auto &name : {"chooseFolder", "openFolder", "presets", "editPresets", "recents",
+						 "autoGamePreset", "aboutUpdatesButton"}) {
 				auto *button = dock.findChild<QPushButton *>(name);
 				const bool enabled = button->isEnabled();
 				button->setEnabled(true);
@@ -329,44 +400,55 @@ int main(int argc, char **argv)
 		PluginUi::apply(&dock, 0);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
-		check(!editor->findChild<QPushButton *>("dockDisplayFull"),
-		      "display setting lives outside the preset editor");
-		editor->findChild<QDialogButtonBox *>("presetActions")->button(QDialogButtonBox::Cancel)->click();
-		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-		auto *full = dock.findChild<QPushButton *>("dockDisplayFull");
-		check(full != nullptr, "Full display choice is available in About & Updates");
+		editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(2);
+		auto *full = editor->findChild<QPushButton *>("dockDisplayFull");
+		check(full && full->isVisible(), "Full display choice is available on General");
 		full->click();
+		check(dock.property("rfdCompactDock").toBool(), "display changes remain drafts before saving");
+		editor->findChild<QPushButton *>("presetSaveChanges")->click();
+		editor->reject();
+		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		for (int i = 0; i < 4; ++i)
 			app.processEvents();
 		check(!dock.property("rfdCompactDock").toBool() &&
 			      !QSettings(prefs, QSettings::IniFormat).value("dockCompact", true).toBool(),
-		      "About display choice immediately persists and applies Full mode");
+		      "General saves and applies Full mode");
 		dock.resize(dock.minimumWidth(), 600);
 		app.processEvents();
-		auto *keep = dock.findChild<QPushButton *>("keepRecording");
-		auto *stop = dock.findChild<QPushButton *>("automaticFolderChange");
-		check(stop->y() > keep->y(), "narrow Full dock stacks recording choices");
+		checkSections();
+		checkPresetRow();
+		check(edit->width() >= edit->sizeHint().width(), "Settings fits at minimum dock width");
 		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
 		auto *open = dock.findChild<QPushButton *>("openFolder");
 		check((open->y() > choose->y()) ==
 			      (dock.width() - 12 < choose->sizeHint().width() + open->sizeHint().width() + 4),
 		      "Full dock stacks folder actions when their full labels need more room");
-		dock.resize(3 * keep->minimumWidth() + 30, 600);
+		dock.resize(800, 600);
 		app.processEvents();
-		check(stop->y() == keep->y(), "wide Full dock restores side-by-side recording choices");
-		check(dock.minimumWidth() < 3 * keep->minimumWidth(), "Full mode remains narrow enough for OBS docks");
+		check(open->y() == choose->y(), "wide dock restores side-by-side folder actions");
 		const int fullWidth = dock.minimumWidth();
 		dock.setFont(QFont("Segoe UI", 15));
 		for (int i = 0; i < 4; ++i)
 			app.processEvents();
 		check(dock.minimumWidth() > fullWidth, "minimum width adapts to larger fonts without wrapping");
+		edit->click();
+		editor = dock.findChild<QDialog *>("presetEditor");
+		auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
+		tabs->setCurrentIndex(2);
+		app.processEvents();
 		for (const auto &name : {"keepRecording", "automaticFolderChange", "autoResumeRecording"}) {
-			auto *button = dock.findChild<QPushButton *>(name);
-			check(button->width() >= button->sizeHint().width() &&
+			auto *button = editor->findChild<QRadioButton *>(name);
+			auto *summary = editor->findChild<QLabel *>(QString(name) + "Summary");
+			check(summary && summary->isVisible() && summary->wordWrap() &&
+				      summary->text() == button->accessibleDescription() &&
+				      summary->y() > button->geometry().bottom() &&
+				      summary->height() >= summary->heightForWidth(summary->width()),
+			      "each switching option has its own readable summary below the radio button");
+			check(button->isVisible() && button->width() >= button->sizeHint().width() &&
 				      button->height() >= button->sizeHint().height(),
-			      "Full recording labels and descriptions fit without clipping at larger fonts");
+			      "recording labels and descriptions fit at larger fonts");
 		}
-
+		editor->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 	}
 
@@ -399,6 +481,8 @@ int main(int argc, char **argv)
 		check(updateCheckDue(now.addSecs(3600), now), "clock changes cannot suppress checks indefinitely");
 		QJsonObject release{{"tag_name", "v9.0.0"}, {"assets", QJsonArray{asset}}, {"body", "Release notes"}};
 		check(parseUpdateRelease(release, "1.6.0", "windows-x64.zip").newer, "newer stable release detected");
+		check(parseUpdateRelease(release, "9.0.0-rc.1", "windows-x64.zip").newer,
+		      "stable release replaces a candidate of the same version");
 		check(!parseUpdateRelease(release, "10.0.0", "windows-x64.zip").newer,
 		      "development builds are never downgraded");
 		check(!parseUpdateRelease(release, "1.6.0", "windows-x64.zip").url.isEmpty(),
@@ -422,7 +506,13 @@ int main(int argc, char **argv)
 		about.preview(release);
 		check(about.findChild<QPushButton *>("installUpdate")->isEnabled(),
 		      "verified release offers installation");
-		about.findChild<QPushButton *>("installUpdate")->click();
+		auto *reopen = about.findChild<QCheckBox *>("reopenAfterUpdate");
+		auto *install = about.findChild<QPushButton *>("installUpdate");
+		reopen->setChecked(false);
+		check(install->text() == "Close OBS and update", "update does not promise a restart when disabled");
+		reopen->setChecked(true);
+		check(install->text() == "Update and restart OBS", "update reflects restart preference");
+		install->click();
 		check(about.findChild<QLabel *>("updateStatus")->text().contains("available"),
 		      "busy OBS never starts an update download");
 #endif
@@ -543,20 +633,16 @@ int main(int argc, char **argv)
 		check(dock.applyFolder(folder, error), "FFmpeg file mode saved");
 		check(get("AdvOut", "FFFilePath") == expected, "FFmpeg file key");
 		config_set_string(profile, "Output", "Mode", "Simple");
-		auto *automatic = dock.findChild<QPushButton *>("automaticFolderChange");
 		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
-		check(automatic && !automatic->isChecked(), "automatic mode defaults off");
-		auto *resume = dock.findChild<QPushButton *>("autoResumeRecording");
-		check(resume && !resume->isChecked() && resume->isEnabled(),
-		      "continue is independently selectable and defaults unselected");
+		check(recordingChoice(dock) == "keepRecording", "defaults to Keep recording");
 		recording = replay = true;
 		dock.refresh();
 		check(choose->isEnabled(), "Keep recording allows a deferred folder selection while active");
-		automatic->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		check(choose->isEnabled(), "automatic mode permits choosing while active");
 		choose->click();
 		check(stopRecordingCalls == 1 && stopReplayCalls == 0, "only recording asked to stop");
-		check(!choose->isEnabled() && !automatic->isEnabled(),
+		check(!choose->isEnabled() && !dock.findChild<QPushButton *>("editPresets")->isEnabled(),
 		      "operation cannot be duplicated or toggled halfway");
 		QApplication::processEvents();
 		check(!dock.findChild<QFileDialog *>(), "picker waits for stops");
@@ -602,7 +688,7 @@ int main(int argc, char **argv)
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		check(!dock.findChild<QFileDialog *>(), "profile change cancels pending picker");
 		check(startReplayCalls == 0, "profile change does not start replay");
-		dock.findChild<QPushButton *>("keepRecording")->setChecked(true);
+		recordingChoice(dock, "keepRecording");
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
 		check(!dock.applyFolder(temp.path(), error), "profile transition blocks changes");
 		config_close(profile);
@@ -650,7 +736,7 @@ int main(int argc, char **argv)
 	const QString preferences = temp.filePath("dock-settings.ini");
 	{
 		FolderDock dock(nullptr, preferences, {}, true);
-		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		check(editor != nullptr, "preset editor opens");
@@ -688,8 +774,7 @@ int main(int argc, char **argv)
 	{
 		const int startsBefore = startReplayCalls;
 		FolderDock dock(nullptr, preferences, {}, true);
-		check(dock.findChild<QPushButton *>("automaticFolderChange")->isChecked(),
-		      "automatic toggle survives restart");
+		check(recordingChoice(dock) == "automaticFolderChange", "automatic toggle survives restart");
 		check(startReplayCalls == startsBefore, "loading enabled toggle does not start replay");
 		check(QSettings(preferences, QSettings::IniFormat).value("presets/1/name").toString() == "Game capture",
 		      "presets survive restart");
@@ -738,7 +823,7 @@ int main(int argc, char **argv)
 		check(!QFileInfo(ordinaryFolder).exists(), "automatic recovery only creates configured presets");
 		config_set_string(profile, "SimpleOutput", "FilePath", folder.toUtf8().constData());
 		dock.refresh();
-		dock.findChild<QPushButton *>("keepRecording")->setChecked(true);
+		recordingChoice(dock, "keepRecording");
 		check(QDir().rmdir(folder), "remove preset folder for collision test");
 		QFile collision(folder);
 		check(collision.open(QIODevice::WriteOnly), "create file blocking preset directory");
@@ -768,22 +853,17 @@ int main(int argc, char **argv)
 	}
 	{
 		FolderDock dock(nullptr, preferences, {}, true);
-		check(!dock.findChild<QPushButton *>("automaticFolderChange")->isChecked(),
-		      "disabled toggle survives restart");
+		check(recordingChoice(dock) != "automaticFolderChange", "disabled toggle survives restart");
 		check(QSettings(preferences, QSettings::IniFormat).value("recentPaths").toStringList().value(0).isEmpty(),
 		      "history clearing persists");
 	}
 	{
 		FolderDock dock(nullptr, preferences, {}, true);
-		auto *automatic = dock.findChild<QPushButton *>("automaticFolderChange");
-		check(automatic->text() == "Stop recording", "toggle describes recording only");
-		check(!automatic->toolTip().contains("start replay"), "tooltip does not promise replay startup");
 		auto *presets = dock.findChild<QPushButton *>("presets")->menu();
 		QMetaObject::invokeMethod(presets, "aboutToShow");
 		const int starts = startReplayCalls, stops = stopReplayCalls;
 		for (bool autoStop : {false, true}) {
-			dock.findChild<QPushButton *>(autoStop ? "automaticFolderChange" : "keepRecording")
-				->setChecked(true);
+			recordingChoice(dock, autoStop ? "automaticFolderChange" : "keepRecording");
 			for (bool active : {false, true}) {
 				replay = active;
 				event(active ? OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED
@@ -801,9 +881,8 @@ int main(int argc, char **argv)
 	}
 	{
 		FolderDock dock(nullptr, preferences, {}, true);
-		auto *automatic = dock.findChild<QPushButton *>("automaticFolderChange");
 		auto *choose = dock.findChild<QPushButton *>("chooseFolder");
-		automatic->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		const QString original = get("SimpleOutput", "FilePath");
 		obs_data_set_string(replaySettings, "directory", original.toUtf8().constData());
 		const int before = startReplayCalls;
@@ -827,7 +906,7 @@ int main(int argc, char **argv)
 		check(stopRecordingCalls == recordStops, "cancel recovery does not affect recording");
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED);
-		dock.findChild<QPushButton *>("keepRecording")->setChecked(true);
+		recordingChoice(dock, "keepRecording");
 		choose->click();
 		picker = dock.findChild<QFileDialog *>();
 		check(picker != nullptr, "manual cancel opens picker");
@@ -835,7 +914,7 @@ int main(int argc, char **argv)
 		QApplication::processEvents();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		check(startReplayCalls == before, "manual-mode cancel does not start replay");
-		automatic->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		choose->click();
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGING);
 		event(OBS_FRONTEND_EVENT_PROFILE_CHANGED);
@@ -860,9 +939,8 @@ int main(int argc, char **argv)
 		QMetaObject::invokeMethod(menu, "aboutToShow");
 		check(menu->actions().first()->text() == original, "failed save does not change live presets");
 		check(QDir().rmdir(preferences) && QFile::rename(backup, preferences), "restore settings destination");
-		auto *automatic = dock.findChild<QPushButton *>("automaticFolderChange");
-		dock.findChild<QPushButton *>(automatic->isChecked() ? "keepRecording" : "automaticFolderChange")
-			->setChecked(true);
+		recordingChoice(dock, recordingChoice(dock) == "automaticFolderChange" ? "keepRecording"
+										       : "automaticFolderChange");
 		check(QSettings(preferences, QSettings::IniFormat).value("presets/1/name").toString() == original,
 		      "later save does not leak canceled preset edits");
 	}
@@ -942,6 +1020,38 @@ int main(int argc, char **argv)
 		preset(validTarget);
 		{
 			FolderDock dock(nullptr, settingsPath, {}, false, {}, QCoreApplication::applicationFilePath());
+			auto *manage = dock.findChild<QPushButton *>("editPresets");
+			manage->click();
+			QPointer<QDialog> editor = dock.findChild<QDialog *>("presetEditor");
+			editor->close();
+			check(manage->isEnabled(), "title-bar close immediately releases preset controls");
+			manage->click();
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			check(!editor, "native close disposes the preset manager");
+			auto *reopened = dock.findChild<QDialog *>("presetEditor");
+			check(reopened && reopened->isVisible() && !manage->isEnabled(),
+			      "old dialog deletion leaves a newly opened manager in control");
+			reopened->reject();
+			check(manage->isEnabled(), "closing the replacement editor unlocks the dock");
+		}
+		{
+			recording = false;
+			FolderDock dock(nullptr, settingsPath, {}, false, {}, QCoreApplication::applicationFilePath());
+			auto *manage = dock.findChild<QPushButton *>("editPresets");
+			manage->click();
+			auto *editor = dock.findChild<QDialog *>("presetEditor");
+			choose(dock);
+			editor->reject();
+			wait();
+			check(manage->isEnabled() && dock.findChild<QPushButton *>("chooseFolder")->isEnabled(),
+			      "closing the manager cannot strand an independent folder check");
+			check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(validTarget),
+			      "independent folder check completes after manager closes");
+			config_set_string(profile, "SimpleOutput", "FilePath", temp.path().toUtf8().constData());
+			recording = true;
+		}
+		{
+			FolderDock dock(nullptr, settingsPath, {}, false, {}, QCoreApplication::applicationFilePath());
 			choose(dock);
 			event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
 			wait();
@@ -1013,8 +1123,8 @@ int main(int argc, char **argv)
 		check(dock.findChild<QWidget *>("dockNotice")->isHidden(), "normal dock has no status panel");
 		check(!dock.findChild<QPushButton *>("chooseFolder")->accessibleName().isEmpty(),
 		      "choose folder keeps an explicit accessible action name");
-		check(!dock.findChild<QPushButton *>("editPresets")->icon().isNull(),
-		      "configure presets keeps a visible plus icon");
+		check(dock.findChild<QPushButton *>("editPresets")->text() == "Settings",
+		      "preset management has a descriptive label");
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *table = editor->findChild<PresetInspector *>("presetInspector");
@@ -1183,9 +1293,8 @@ int main(int argc, char **argv)
 
 		for (int appearance : {0, 1, 2}) {
 			PluginUi::apply(&dock, appearance);
-			for (const auto &name :
-			     {"chooseFolder", "openFolder", "editPresets", "presets", "recents", "autoGamePreset",
-			      "automaticFolderChange", "autoResumeRecording", "aboutUpdatesButton"}) {
+			for (const auto &name : {"chooseFolder", "openFolder", "editPresets", "presets", "recents",
+						 "autoGamePreset", "aboutUpdatesButton"}) {
 				auto *target = dock.findChild<QPushButton *>(name);
 				const bool enabled = target->isEnabled();
 				target->setEnabled(true);
@@ -1197,6 +1306,7 @@ int main(int argc, char **argv)
 					return target->grab().toImage().pixelColor(10, 4);
 				};
 				const auto normal = pixel();
+				const auto normalImage = target->grab().toImage();
 				const auto ink = labelInk(target);
 				const auto bounds = target->geometry();
 				target->setAttribute(Qt::WA_UnderMouse, true);
@@ -1207,7 +1317,20 @@ int main(int argc, char **argv)
 				      "every enabled dock action has visible hover feedback in both themes");
 				check(target->isChecked() || pixel().name() == PluginUi::interactionFill(target).name(),
 				      "dock actions and switches share the hover fill");
-				check(labelInk(target) == ink && target->geometry() == bounds,
+				// Antialiased edges can round to the exact text color on just one fill.
+				const auto retainsInk = [target](const QImage &image, const QList<QPoint> &points) {
+					const auto color = target->palette().color(QPalette::ButtonText);
+					for (const auto &point : points) {
+						const auto actual = image.pixelColor(point);
+						if (qAbs(color.red() - actual.red()) > 2 ||
+						    qAbs(color.green() - actual.green()) > 2 ||
+						    qAbs(color.blue() - actual.blue()) > 2)
+							return false;
+					}
+					return true;
+				};
+				check(target->geometry() == bounds && retainsInk(target->grab().toImage(), ink) &&
+					      retainsInk(normalImage, labelInk(target)),
 				      "hover does not indent dock content");
 				target->setDown(true);
 				check(target->isChecked() ||
@@ -1303,8 +1426,8 @@ int main(int argc, char **argv)
 				tip = window;
 		check(tip && tip->width() < 800 && tip->height() > automaticGame->fontMetrics().height() * 2,
 		      "game help renders as a compact multiline tooltip");
-		check(automaticGame->accessibleDescription().endsWith("not the preset name."),
-		      "game help ends after executable matching; recording choices explain their own behavior");
+		check(automaticGame->accessibleDescription().contains("Filename detection works independently."),
+		      "game help distinguishes filename detection from folder switching");
 		QToolTip::hideText();
 		auto scan = [&] {
 			tick += 2000;
@@ -1325,7 +1448,7 @@ int main(int argc, char **argv)
 		      "same game does not undo a manual override");
 		recording = true;
 		event(OBS_FRONTEND_EVENT_RECORDING_STARTED);
-		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		snapshot = {{{"GameB.exe", true}}, true};
 		scan();
 		scan();
@@ -1340,7 +1463,7 @@ int main(int argc, char **argv)
 		      "pending game is selected after recording stops");
 		replay = true;
 		event(OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED);
-		dock.findChild<QPushButton *>("keepRecording")->setChecked(true);
+		recordingChoice(dock, "keepRecording");
 		snapshot = {{{"GameA.exe", true}}, true};
 		scan();
 		scan();
@@ -1394,7 +1517,7 @@ int main(int argc, char **argv)
 		qint64 tick = 0;
 		FolderDock dock(
 			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
-		dock.findChild<QPushButton *>("automaticFolderChange")->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		const int beforeStopRecord = stopRecordingCalls, beforeStopReplay = stopReplayCalls;
 		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
 		tick += 2000;
@@ -1473,27 +1596,17 @@ int main(int argc, char **argv)
 			dock.findChild<QPushButton *>("editPresets")->click();
 			auto *editor = dock.findChild<QDialog *>("presetEditor");
 			auto *section = editor->findChild<FilenameWorkspace *>("filenameSettingsPanel");
-			auto *toggle = editor->findChild<QToolButton *>("unmatchedDisclosure");
+			auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
 			auto *scroll = editor->findChild<QScrollArea *>("presetDetailsScroll");
 			settle();
-			check(toggle->isChecked() && editor->findChild<QWidget *>("unmatchedSectionBody")->isVisible(),
-			      "fallback disclosure defaults to expanded");
-			check(scroll->verticalScrollBar()->maximum() == 0,
-			      "initial preset window fits all fields without a scrollbar");
+			check(scroll->verticalScrollBar()->maximum() == 0, "preset editor fits at startup");
 			const auto snapshot = section->snapshot().encode();
-			const int expandedHeight = editor->height();
-			toggle->click();
+			tabs->setCurrentIndex(1);
 			settle();
-			const int collapsedHeight = editor->height();
-
-			check(collapsedHeight < expandedHeight &&
-				      !editor->findChild<QWidget *>("unmatchedSectionBody")->isVisible(),
-			      "collapse reduces window height and hides only the section body");
-			check(section->snapshot().encode() == snapshot, "collapsing does not change filename rules");
-			toggle->click();
+			check(section->isVisible() && !scroll->isVisible(), "fallback rules have a dedicated page");
+			tabs->setCurrentIndex(0);
 			settle();
-			check(editor->height() > collapsedHeight && scroll->verticalScrollBar()->maximum() == 0,
-			      "expansion grows the entire window without squeezing the editor");
+			check(section->snapshot().encode() == snapshot, "switching pages preserves filename rules");
 			for (const int points : {10, 15}) {
 				editor->setFont(QFont("Segoe UI", points));
 				settle();
@@ -1518,25 +1631,6 @@ int main(int argc, char **argv)
 			settle();
 			check(scroll->verticalScrollBar()->maximum() == 0,
 			      "expanded custom fallback options grow the window instead of hiding preset controls");
-			toggle->click();
-			settle();
-			editor->findChild<QDialogButtonBox *>("presetActions")
-				->button(QDialogButtonBox::Cancel)
-				->click();
-			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-			check(!QSettings(prefs, QSettings::IniFormat).value("unmatchedExpanded", true).toBool(),
-			      "collapsed state survives Cancel independently of draft edits");
-		}
-		for (const bool initial : {false, true}) {
-			FolderDock dock(nullptr, prefs, {}, true);
-			dock.findChild<QPushButton *>("editPresets")->click();
-			auto *editor = dock.findChild<QDialog *>("presetEditor");
-			auto *toggle = editor->findChild<QToolButton *>("unmatchedDisclosure");
-			settle();
-			check(toggle->isChecked() == initial, "disclosure state restores across dock instances");
-			if (!initial)
-				toggle->click();
-			settle();
 			editor->findChild<QDialogButtonBox *>("presetActions")
 				->button(QDialogButtonBox::Cancel)
 				->click();
@@ -1553,6 +1647,7 @@ int main(int argc, char **argv)
 			dock.findChild<QPushButton *>("editPresets")->click();
 			auto *editor = dock.findChild<QDialog *>("presetEditor");
 			app.processEvents();
+			editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(1);
 			auto *folder = editor->findChild<QComboBox *>("unmatchedFolderSource");
 			auto *recording = editor->findChild<QComboBox *>("unmatchedRecordingRule");
 			auto *replay = editor->findChild<QComboBox *>("unmatchedReplayRule");
@@ -1574,13 +1669,13 @@ int main(int argc, char **argv)
 			      "default section disables the visible path and hides unused pattern editors");
 			for (const int points : {10, 15}) {
 				editor->setFont(QFont("Segoe UI", points));
-				app.processEvents();
+				// Let queued font and layout changes finish before comparing control geometry.
+				for (int settle = 0; settle < 5; ++settle)
+					app.processEvents();
 				check(folder->x() == recording->x() && folder->x() == replay->x() &&
 					      folder->width() == recording->width() &&
 					      folder->width() == replay->width(),
 				      "default dropdowns stay aligned at normal and large text sizes");
-				for (int settle = 0; settle < 5; ++settle)
-					app.processEvents();
 				const auto windowSize = editor->size();
 				const auto folderGeometry = folder->geometry();
 				const auto recordingGeometry = recording->geometry();
@@ -1599,6 +1694,18 @@ int main(int argc, char **argv)
 							replay->setCurrentIndex(replayMode);
 							for (int settle = 0; settle < 5; ++settle)
 								app.processEvents();
+							if (editor->size() != windowSize ||
+							    folder->geometry() != folderGeometry ||
+							    recording->geometry() != recordingGeometry ||
+							    replay->geometry() != replayGeometry)
+								fprintf(stderr,
+									"layout %d %d %d %d, size %dx%d to %dx%d; y %d %d %d -> %d %d %d\n",
+									points, destination, recordMode, replayMode,
+									windowSize.width(), windowSize.height(),
+									editor->width(), editor->height(),
+									folderGeometry.y(), recordingGeometry.y(),
+									replayGeometry.y(), folder->y(), recording->y(),
+									replay->y());
 							check(editor->size() == windowSize &&
 								      folder->geometry() == folderGeometry &&
 								      recording->geometry() == recordingGeometry &&
@@ -1666,9 +1773,12 @@ int main(int argc, char **argv)
 		      "unmatched settings do not follow selected preset");
 		pattern->setText("../escape");
 		editor->findChild<QDialogButtonBox *>("presetActions")->button(QDialogButtonBox::Save)->click();
-		check(editor->isVisible() && !inspector->errorLabel()->text().isEmpty(),
-		      "invalid unmatched pattern keeps draft open");
+		auto *unmatchedError = editor->findChild<QLabel *>("unmatchedError");
+		check(editor->isVisible() && unmatchedError->isVisible() && !unmatchedError->text().isEmpty() &&
+			      pattern->isVisible(),
+		      "invalid unmatched pattern opens the correct page with inline validation");
 		pattern->setText("General_{obs_filename}");
+		check(unmatchedError->isHidden(), "editing fallback rules clears their validation");
 		auto *folderSource = editor->findChild<QComboBox *>("unmatchedFolderSource");
 		check(folderSource->currentData() == "current",
 		      "unmatched folders default to keeping the current directory");
@@ -1732,6 +1842,9 @@ int main(int argc, char **argv)
 		check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(looseFolder) &&
 			      QDir(looseFolder).exists(),
 		      "unlinked foreground game uses custom folder even with a linked game in the background");
+		dock.refresh();
+		check(dock.findChild<QPushButton *>("presets")->text() == "Presets",
+		      "an unmatched custom folder leaves the preset selector neutral");
 		snapshot = {{{"Known.exe", true}}, true};
 		QMetaObject::invokeMethod(dock.findChild<QTimer *>("gamePoll"), "timeout");
 		tick += 2000;
@@ -1807,6 +1920,7 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *workspace = editor->findChild<FilenameWorkspace *>();
 		const auto openSelection = [&] {
+			editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(2);
 			editor->findChild<QPushButton *>("ignoredApplications")->click();
 			return editor->findChild<QDialog *>("ignoredApplicationsSelection");
 		};
@@ -1850,6 +1964,7 @@ int main(int argc, char **argv)
 		manager->reject();
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		workspace->setIgnoredApplications({"Browser.exe", "OfflineApp.exe"});
+		editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(2);
 		editor->findChild<QPushButton *>("ignoredApplications")->click();
 		manager = editor->findChild<QDialog *>("ignoredApplicationsEditor");
 		manager->findChild<QPushButton *>("chooseIgnoredApplications")->click();
@@ -1895,6 +2010,7 @@ int main(int argc, char **argv)
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		editor = dock.findChild<QDialog *>("presetEditor");
+		editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(2);
 		editor->findChild<QPushButton *>("ignoredApplications")->click();
 		check(editor->findChild<QDialog *>("ignoredApplicationsEditor") != nullptr &&
 			      editor->findChild<QDialog *>("ignoredApplicationsSelection") == nullptr,
@@ -1970,16 +2086,18 @@ int main(int argc, char **argv)
 		snapshot = {{{browser, false, {}, true, true}, {"ActualGame.exe", true, {}, true, true}}, true};
 		poll();
 		poll();
+		check(!QDir(parent).exists(), "detecting an unlinked game does not create its recording folder");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
 		check(normalizedFolder(get("SimpleOutput", "FilePath")) ==
 			      normalizedFolder(gameFolderPath(parent, "ActualGame.exe")),
-		      "a real game is selected while an ignored browser remains in the background");
-		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		      "starting a recording selects the real game while an ignored browser runs in the background");
 		check(get("Output", "FilenameFormatting").contains("ActualGame") &&
 			      !get("Output", "FilenameFormatting").contains(browser),
 		      "new recordings use the game rather than the background browser name");
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
+		editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(2);
 		editor->findChild<QPushButton *>("ignoredApplications")->click();
 		auto *manager = editor->findChild<QDialog *>("ignoredApplicationsEditor");
 		check(manager && manager->findChild<QListWidget *>("ignoredApplicationsList")->count() ==
@@ -2128,17 +2246,51 @@ int main(int argc, char **argv)
 		};
 		poll();
 		check(!QDir(parent).exists(), "disabled Auto creates no game folders");
+#ifdef Q_OS_WIN
+		snapshot = {{{"SearchHost.exe", true}}, true};
 		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
 		poll();
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(!QDir(parent).exists() &&
+			      normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(temp.path()),
+		      "Windows Search cannot create a game folder or redirect a recording");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
+		const auto stale = gameFolderPath(parent, "SearchHost.exe");
+		config_set_string(profile, "SimpleOutput", "FilePath", stale.toUtf8().constData());
+		dock.refresh();
+		check(!QDir(stale).exists(), "deleted Windows Search folders stay deleted");
+		config_set_string(profile, "SimpleOutput", "FilePath", temp.path().toUtf8().constData());
+		snapshot = {{{"First Game.exe", true}}, true};
+#endif
+		dock.findChild<QPushButton *>("autoGamePreset")->setChecked(true);
+		poll();
+		const auto unrelated = gameFolderPath(parent, "Background App.exe");
+		snapshot = {{{"Background App.exe", true}}, true};
+		poll();
+		snapshot = {{{"First Game.exe", true}}, true};
+		poll();
 		const auto first = gameFolderPath(parent, "First Game.exe");
+		check(!QDir(parent).exists() &&
+			      normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(temp.path()),
+		      "idle detection neither creates folders nor changes the OBS destination");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
 		check(QDir(first).exists() &&
-			      normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(first),
-		      "Auto creates and selects a game's subfolder with OBS filename rules");
+			      normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(first) &&
+			      !QDir(unrelated).exists(),
+		      "only the current game's folder is created before OBS opens the recording");
+		dock.refresh();
+		check(dock.findChild<QPushButton *>("presets")->text() == "Presets",
+		      "automatic game folders do not display a substitute preset");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		QString error;
 		check(dock.applyFolder(manual, error), "manual folder override succeeds for automatic game folder");
 		poll();
 		check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(manual),
 		      "same detected game respects the manual folder override");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
+		check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(manual),
+		      "starting another recording in the same game honors the manual override");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		const auto replayStopsBefore = stopReplayCalls;
 		snapshot = {{{"Next Game.exe", true}}, true};
 		replay = recording = true;
@@ -2152,11 +2304,14 @@ int main(int argc, char **argv)
 		recording = false;
 		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		poll();
+		check(!QDir(next).exists(), "stopping a recording does not create the next game's folder");
+		event(OBS_FRONTEND_EVENT_RECORDING_STARTING);
 		check(QDir(next).exists() &&
 			      normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(next),
-		      "a different game gets a separate subfolder and releases the manual override");
+		      "starting the next recording creates the new game's subfolder and releases the manual override");
 		check(replay && stopReplayCalls == replayStopsBefore,
 		      "automatic game folders never stop active replay");
+		event(OBS_FRONTEND_EVENT_RECORDING_STOPPED);
 		check(QDir(parent).rmdir(QFileInfo(next).fileName()), "remove empty active game subfolder");
 		tick += 10000;
 		dock.refresh();
@@ -2166,6 +2321,9 @@ int main(int argc, char **argv)
 		check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(linked) &&
 			      !QDir(gameFolderPath(parent, "Linked.exe")).exists(),
 		      "a linked game's preset takes priority over automatic game subfolders");
+		dock.refresh();
+		check(dock.findChild<QPushButton *>("presets")->text() == "Linked",
+		      "the active saved preset is still named in the selector");
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *source = editor->findChild<QComboBox *>("unmatchedFolderSource");
@@ -2367,7 +2525,18 @@ int main(int argc, char **argv)
 		dock.findChild<QPushButton *>("editPresets")->click();
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *inspector = editor->findChild<PresetInspector *>("presetInspector");
-		check(!editor->findChild<QTabWidget *>("settingsTabs"), "unified workspace has no overlapping tabs");
+		auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
+		check(tabs && tabs->count() == 3 && tabs->tabText(0) == "Presets" &&
+			      tabs->tabText(1) == "Without a preset" && tabs->tabText(2) == "General",
+		      "three distinct settings pages");
+		auto *autoSwitch = editor->findChild<QPushButton *>("settingsAutoGame");
+		check(autoSwitch->isVisible() && autoSwitch->text() == "Automatically Switch Folders by Game",
+		      "automatic folder switch is clearly labeled on Presets");
+		tabs->setCurrentIndex(2);
+		check(editor->findChild<QPushButton *>("ignoredApplications")->isVisible() &&
+			      !inspector->useButton()->isVisible(),
+		      "General exposes ignore settings without preset activation");
+		tabs->setCurrentIndex(0);
 		check(editor->findChild<QComboBox *>("unmatchedRecordingRule") &&
 			      !editor->findChild<QComboBox *>("globalFilenamePreset"),
 		      "one fallback toggle replaces global filename overrides");
@@ -2376,9 +2545,8 @@ int main(int argc, char **argv)
 		check(inspector->useButton()->text() == "Use BF6 and close" && inspector->useButton()->isEnabled(),
 		      "active preset can be used and closed from the footer");
 		inspector->fieldEditor(3)->setText("Renamed game");
-		check(inspector->useButton()->text().startsWith("Use ") &&
-			      inspector->useButton()->text().endsWith(" and close"),
-		      "dirty activation keeps the requested Use name and close label");
+		check(inspector->useButton()->text().startsWith("Save all && use "),
+		      "dirty activation explicitly saves all settings");
 		check(editor->findChild<QLabel *>("filenamePreview")->text().contains("Renamed game"),
 		      "preview uses live preset draft");
 		inspector->fieldEditor(3)->setText("bad%name");
@@ -2880,9 +3048,7 @@ int main(int argc, char **argv)
 		qint64 tick = 0;
 		GameSnapshot snapshot{{{"HandoffB.exe", true}}, true};
 		FolderDock dock(nullptr, prefs, [&] { return tick; }, true, [&] { return snapshot; });
-		auto *stop = dock.findChild<QPushButton *>("automaticFolderChange");
-		auto *resume = dock.findChild<QPushButton *>("autoResumeRecording");
-		check(!stop->isChecked() && resume->isChecked() && resume->isEnabled(),
+		check(recordingChoice(dock) == "autoResumeRecording",
 		      "saved handoff settings load without recording startup");
 		auto select = [&](int index) {
 			auto *menu = dock.findChild<QPushButton *>("presets")->menu();
@@ -2936,21 +3102,21 @@ int main(int argc, char **argv)
 		select(0);
 		app.processEvents();
 		check(startRecordingCalls == starts, "switching while idle never starts recording");
-		stop->setChecked(true);
+		recordingChoice(dock, "automaticFolderChange");
 		started();
 		select(1);
 		stopped();
 		check(startRecordingCalls == starts, "stop-only mode never resumes");
-		resume->setChecked(true);
-		dock.findChild<QPushButton *>("keepRecording")->setChecked(true);
-		check(resume->isEnabled() && !resume->isChecked(),
+		recordingChoice(dock, "autoResumeRecording");
+		recordingChoice(dock, "keepRecording");
+		check(recordingChoice(dock) == "keepRecording",
 		      "recording choices are exclusive without hidden dependencies");
 		started();
 		stops = stopRecordingCalls;
 		select(0);
 		check(stopRecordingCalls == stops, "auto-stop off does not stop a recording");
 		stopped();
-		resume->setChecked(true);
+		recordingChoice(dock, "autoResumeRecording");
 		// Cancellation preserves the earlier stop-only picker behavior.
 		started();
 		dock.findChild<QPushButton *>("chooseFolder")->click();
@@ -2984,10 +3150,10 @@ int main(int argc, char **argv)
 		check(startRecordingCalls == starts + 1 && dock.toolTip().contains("did not resume"),
 		      "resume timeout reports failure without retrying");
 		starts = startRecordingCalls;
-		dock.findChild<QPushButton *>("keepRecording")->setChecked(true);
+		recordingChoice(dock, "keepRecording");
 		check(dock.findChild<QPushButton *>("chooseFolder")->isEnabled(),
 		      "failed STARTING does not leave inactive recording locked");
-		resume->setChecked(true);
+		recordingChoice(dock, "autoResumeRecording");
 		// A manual start while the old file is stopping cancels path mutation.
 		config_set_string(profile, "SimpleOutput", "FilePath", a.toUtf8().constData());
 		started();
@@ -3134,8 +3300,7 @@ int main(int argc, char **argv)
 		QApplication::sendEvent(customPattern, &enter);
 		check(inspector->rowCount() == rows && editor->isVisible(),
 		      "Enter while editing must not create a preset, activate it, or close the manager");
-		check(inspector->useButton()->text().startsWith("Use ") &&
-			      inspector->useButton()->text().endsWith(" and close"),
+		check(inspector->useButton()->text().startsWith("Save all && use "),
 		      "Enter preserves the explicit activation action");
 		auto *ruleChoice = editor->findChild<QComboBox *>("presetRecordingRule");
 		ruleChoice->setCurrentIndex(ruleChoice->findData("obs"));
@@ -3175,6 +3340,33 @@ int main(int argc, char **argv)
 		const auto example = editor->findChild<QLabel *>("replayFilenamePreview")->text();
 		check(example.contains("Replay Base") && example.endsWith(".mp4"),
 		      "preset replay preview uses actual container and replay context");
+		auto *workspace = editor->findChild<FilenameWorkspace *>();
+		auto *folder = editor->findChild<QComboBox *>("unmatchedFolderSource");
+		folder->setCurrentIndex(folder->findData("game"));
+		editor->findChild<QLineEdit *>("unmatchedFolderPath")->setText(temp.path());
+		auto *timing = editor->findChild<QLabel *>("unmatchedFolderHint");
+		check(timing->text().contains("recording starts") && !timing->text().contains(temp.path()),
+		      "folder timing stays separate from the elided example path");
+		auto *record = editor->findChild<QComboBox *>("unmatchedRecordingRule");
+		record->setCurrentIndex(record->findData("auto"));
+		auto *replay = editor->findChild<QComboBox *>("unmatchedReplayRule");
+		replay->setCurrentIndex(replay->findData("custom"));
+		editor->findChild<QLineEdit *>("unmatchedReplayPattern")->setText("{game}_{obs_filename}");
+		editor->findChild<QTabWidget *>("settingsTabs")->setCurrentIndex(1);
+		app.processEvents();
+		const auto *pattern = editor->findChild<QLineEdit *>("unmatchedReplayPattern");
+		const auto *preview = editor->findChild<QLabel *>("unmatchedReplayPreview");
+		check(pattern->isVisible() &&
+			      pattern->mapTo(editor, QPoint()).y() < preview->mapTo(editor, QPoint()).y(),
+		      "custom replay pattern is above its preview on the fallback tab");
+		for (const auto &exe : {QString(), QString("GameTest.exe")}) {
+			workspace->setDetectedExecutable(exe);
+			const auto expected = exe.isEmpty() ? "Marathon" : "GameTest";
+			for (auto name :
+			     {"unmatchedFolderExample", "unmatchedRecordingPreview", "unmatchedReplayPreview"})
+				check(editor->findChild<QLabel *>(name)->text().contains(expected),
+				      "folder and both filename examples use the same game");
+		}
 
 		closePresetEditor(editor);
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
@@ -3202,6 +3394,23 @@ int main(int argc, char **argv)
 		auto *inspector = editor->findChild<PresetInspector *>("presetInspector");
 		check(inspector->currentRow() == 1 && inspector->useButton()->text().endsWith(" and close"),
 		      "opening the manager selects the actual active preset rather than an unrelated first entry");
+		for (bool replay : {false, true}) {
+			inspector->selectPreset(0);
+			auto *choice =
+				editor->findChild<QComboBox *>(replay ? "presetReplayRule" : "presetRecordingRule");
+			choice->setCurrentIndex(choice->findData("custom"));
+			auto *pattern = editor->findChild<QLineEdit *>(replay ? "presetReplayPattern"
+									      : "presetRecordingPattern");
+			pattern->setText("{invalid_token}");
+			inspector->selectPreset(1);
+			editor->findChild<QTabWidget *>()->setCurrentIndex(2);
+			editor->findChild<QPushButton *>("presetSaveChanges")->click();
+			app.processEvents();
+			check(inspector->currentRow() == 0 && editor->focusWidget() == pattern && pattern->isVisible(),
+			      "invalid pattern returns to the offending preset and output");
+			choice->setCurrentIndex(choice->findData("obs"));
+			inspector->selectPreset(1);
+		}
 		inspector->useButton()->click();
 		check(!editor->isVisible(), "using the already active preset closes the manager");
 		QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

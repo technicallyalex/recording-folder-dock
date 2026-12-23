@@ -2,8 +2,9 @@
 #pragma once
 #include <QApplication>
 #include <QAbstractItemView>
-#include <QCloseEvent>
 #include <QDialog>
+#include <QTabWidget>
+#include <QTabBar>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QLayout>
@@ -23,11 +24,6 @@ public:
 		auto *screen = widget->screen();
 		return screen ? screen->availableGeometry() : QRect(0, 0, 1024, 768);
 	};
-	void done(int result) override
-	{
-		closing_ = true;
-		QDialog::done(result);
-	}
 	void reject() override
 	{
 		if (!hasUnsavedChanges || !hasUnsavedChanges()) {
@@ -65,38 +61,24 @@ protected:
 		}
 		QDialog::keyPressEvent(event);
 	}
-	void closeEvent(QCloseEvent *event) override
-	{
-		if (closing_) {
-			event->accept();
-			return;
-		}
-		event->ignore();
-		reject();
-	}
 
 private:
 	QPointer<QMessageBox> prompt_;
-	bool closing_ = false;
 };
 
 class PresetWindowSizer final : public QObject {
 public:
-	PresetWindowSizer(PresetDialog *dialog, PresetInspector *inspector)
+	PresetWindowSizer(PresetDialog *dialog, PresetInspector *inspector, QTabWidget *tabs)
 		: QObject(dialog),
 		  dialog_(dialog),
-		  inspector_(inspector)
+		  inspector_(inspector),
+		  tabs_(tabs)
 	{
 		dialog->installEventFilter(this);
 		dialog->layout()->setSizeConstraint(QLayout::SetNoConstraint);
 	}
-	void requestFit(bool disclosure = false)
+	void requestFit()
 	{
-		if (disclosure) {
-			disclosureHeight_ = dialog_->height();
-			disclosureNeeded_ = lastNeeded_;
-			disclosurePasses_ = 3;
-		}
 		if (queued_)
 			return;
 		queued_ = true;
@@ -116,7 +98,7 @@ public:
 		const auto margins = dialog_->layout()->contentsMargins();
 		const int minimumWidth =
 			qMax(760, qMax(dialog_->layout()->minimumSize().width(),
-				       inspector_->contentMinimumWidth() + margins.left() + margins.right()));
+				       inspector_->contentMinimumWidth() + 4 + margins.left() + margins.right()));
 		const int width = qMin(available.width(), qMax(minimumWidth, dialog_->width()));
 		dialog_->layout()->activate();
 		const int innerWidth = width - margins.left() - margins.right();
@@ -128,25 +110,21 @@ public:
 				continue;
 			if (visible++)
 				needed += dialog_->layout()->spacing();
-			needed += item->widget() == inspector_
-					  ? inspector_->contentMinimumHeight(innerWidth)
-					  : qMax(item->minimumSize().height(),
-						 item->hasHeightForWidth() ? item->heightForWidth(innerWidth) : 0);
+			int height = qMax(item->minimumSize().height(),
+					  item->hasHeightForWidth() ? item->heightForWidth(innerWidth) : 0);
+			if (item->widget() == tabs_)
+				height = qMax(height, inspector_->contentMinimumHeight(innerWidth - 4) +
+							      tabs_->tabBar()->sizeHint().height() + 4);
+			needed += height;
 		}
-		// Keep the pre-toggle geometry while nested Qt layouts settle over queued requests.
-		const int targetHeight = disclosurePasses_ > 0 && disclosureNeeded_ > 0
-						 ? disclosureHeight_ + needed - disclosureNeeded_
-						 : dialog_->height();
-		lastNeeded_ = needed;
 		dialog_->setMinimumSize(qMin(minimumWidth, available.width()),
 					qMin(qMax(480, needed), available.height()));
 		dialog_->setMaximumSize(available);
-		dialog_->resize(QSize(width, targetHeight).boundedTo(available).expandedTo(dialog_->minimumSize()));
+		dialog_->resize(
+			QSize(width, dialog_->height()).boundedTo(available).expandedTo(dialog_->minimumSize()));
 		const auto rect = dialog_->frameGeometry();
 		dialog_->move(qBound(work.left(), rect.left(), qMax(work.left(), work.right() - rect.width() + 1)),
 			      qBound(work.top(), rect.top(), qMax(work.top(), work.bottom() - rect.height() + 1)));
-		if (disclosurePasses_ > 0 && --disclosurePasses_ > 0)
-			requestFit();
 	}
 
 protected:
@@ -162,8 +140,6 @@ protected:
 private:
 	PresetDialog *dialog_;
 	PresetInspector *inspector_;
+	QTabWidget *tabs_;
 	bool queued_ = false;
-	int disclosurePasses_ = 0;
-	int disclosureHeight_ = 0, disclosureNeeded_ = 0;
-	int lastNeeded_ = 0;
 };

@@ -7,7 +7,6 @@ class PresetInspector;
 class QComboBox;
 class QLineEdit;
 class QLabel;
-class QToolButton;
 class FilenameWorkspace final : public QWidget {
 	Q_OBJECT
 public:
@@ -16,31 +15,29 @@ public:
 	Filenames::Settings snapshot() const;
 	int mode() const;
 	void refresh();
+	void focusInvalidRule(const Filenames::InvalidRule &invalid);
 	void setDetectedExecutable(const QString &executable);
 	void setFolderContext(const QString &current, const QString &obs);
-	void setUnmatchedExpanded(bool expanded);
-	bool unmatchedExpanded() const;
 	QStringList ignoredApplications() const { return state_.ignoredApplications; }
 	void setIgnoredApplications(const QStringList &names);
 signals:
 	void changed();
-	void disclosureChanged(bool expanded);
-	void ignoredApplicationsRequested();
 
 private:
 	PresetInspector *inspector_;
 	QString detectedExecutable_;
+	QString exampleExecutable() const;
 	QString currentFolder_, obsFolder_;
 	void refreshFolderPath();
 	Filenames::Settings state_;
-	QToolButton *unmatchedDisclosure_ = nullptr;
-	QWidget *unmatchedBody_ = nullptr;
+	QLabel *folderHint_ = nullptr;
+	QLabel *folderExample_ = nullptr;
+	void refreshFolderExample();
 	QComboBox *unmatchedFolderSource_ = nullptr;
 	QLineEdit *unmatchedFolder_ = nullptr;
 	QWidget *unmatchedFolderRow_ = nullptr;
 	std::array<QComboBox *, 2> unmatchedRules_{};
 	std::array<QLineEdit *, 2> unmatchedPatterns_{};
-	std::array<QWidget *, 2> unmatchedRows_{};
 	std::array<QLabel *, 2> unmatchedPreviews_{};
 	void refreshUnmatched();
 	QWidget *local_;

@@ -43,7 +43,7 @@ public:
 	QPushButton *useButton() const { return use_; }
 	int fieldLabelWidth() const { return labelWidth_; }
 	void appendEditorWidget(QWidget *widget);
-	void setGlobalWidget(QWidget *widget);
+	void setHeaderWidget(QWidget *widget);
 	int contentMinimumHeight(int width) const;
 	int contentMinimumWidth() const;
 	QLabel *errorLabel() const { return error_; }

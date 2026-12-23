@@ -22,7 +22,6 @@
 
 class QHBoxLayout;
 class QBoxLayout;
-class QButtonGroup;
 class QMenu;
 class PresetInspector;
 class QDialog;
@@ -51,16 +50,13 @@ protected:
 private:
 	enum class RecordingMode { Keep = 0, Stop = 1, Continue = 2 };
 	RecordingMode recordingMode_ = RecordingMode::Keep;
-	QPushButton *keepRecording_ = nullptr;
 	QPushButton *aboutAction_ = nullptr;
-	QButtonGroup *recordingChoices_ = nullptr;
 	QHBoxLayout *presetRow_ = nullptr;
 	QWidget *dockContent_ = nullptr;
-	QLabel *recordingScope_ = nullptr;
 	bool compactMode_ = false;
 	void applyDisplayMode(bool compact);
 	void updateDockLayout();
-	QBoxLayout *folderRow_ = nullptr, *recordingRow_ = nullptr;
+	QBoxLayout *folderRow_ = nullptr;
 	bool updatingDockLayout_ = false;
 	QString queuedFolder_, queuedIdentity_;
 	bool queuedCreate_ = false, selectionCreate_ = false, queuedApplyScheduled_ = false;
@@ -111,6 +107,8 @@ private:
 	void updatePresetMenu();
 	void scanGames();
 	void applyGameSnapshot(const GameSnapshot &snapshot);
+	void applyRecordingGameFolder();
+	bool applyPreparedFolder(const QString &folder, const FolderHealth &prepared, QString &error);
 	QPushButton *gameAuto_;
 	QTimer *gameTimer_;
 	QThreadPool gamePool_;
@@ -120,6 +118,7 @@ private:
 	bool gameChange_ = false;
 	QHash<QString, QString> games_;
 	QString gameCandidate_;
+	QString gameCandidateFolder_;
 	QString gameApplied_;
 	qint64 gameCandidateSince_ = 0;
 	qint64 gameRetryAt_ = 0;
@@ -161,15 +160,12 @@ private:
 	QString dismissedNotice_;
 	QPushButton *choose_;
 	QPushButton *open_;
-	QPushButton *automatic_;
-	QPushButton *resumeRecording_;
 	QPushButton *editPresets_;
 	QPushButton *presets_;
 	QMenu *presetMenu_;
 	QPushButton *recents_;
 	QMenu *recentMenu_;
 	QPointer<QDialog> editor_;
-	bool unmatchedExpanded_ = true;
 	QByteArray presetGeometry_;
 	QByteArray presetSplitter_;
 	std::unique_ptr<QSettings> settings_;

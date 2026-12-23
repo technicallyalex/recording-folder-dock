@@ -27,7 +27,8 @@ inline UpdateRelease parseUpdateRelease(const QJsonObject &json, const QString &
 		return result;
 	result.version = match.captured(1);
 	result.notes = json.value("body").toString().left(20000);
-	result.newer = QVersionNumber::fromString(result.version) > QVersionNumber::fromString(installed);
+	result.newer = QVersionNumber::fromString(result.version) > QVersionNumber::fromString(installed) ||
+		       installed.startsWith(result.version + "-rc.");
 	const auto name = "recording-folder-dock-" + result.version + "-" + suffix;
 	for (const auto &value : json.value("assets").toArray()) {
 		const auto asset = value.toObject();
