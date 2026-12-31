@@ -67,6 +67,9 @@ jobs:
           sudo apt-get install -y flatpak flatpak-builder xvfb xauth
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and test against OBS Flatpak runtime
+        env:
+          # OBS 33.0 rejects modules compiled against 33.1. Build against 33.0.3.
+          RFD_FLATPAK_OBS_COMMIT: e0923f676887ac623291f0776fd82de68482516fc3d423017cec32f00921bbfc
         run: xvfb-run -a bash scripts/build-flatpak.sh
       - uses: actions/upload-artifact@v5
         with:
