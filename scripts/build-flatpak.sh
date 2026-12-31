@@ -72,8 +72,14 @@ info="${package%.flatpak}-BUILD-INFO.txt"
 git archive "$source_revision" | tar -x -C "$source_dir"
 manifest="${package%.flatpak}-manifest.json"
 python3 scripts/flatpak-manifest.py "$source_dir" "$metadata" "$manifest"
-flatpak-builder --user --install-deps-from=flathub --repo="$work_dir/repo" \
+# The dependencies above are already installed. Automatic dependency updates
+# here can replace the pinned OBS headers with a newer minor version.
+flatpak-builder --user --repo="$work_dir/repo" \
     "$work_dir/build" "$manifest"
+[[ $(flatpak info --user --show-commit "$obs_ref") == "$RFD_FLATPAK_OBS_COMMIT" ]] || {
+    echo 'OBS Flatpak changed during the build.' >&2
+    exit 1
+}
 test -f "$work_dir/build/files/lib/obs-modules/plugins/recording-folder-dock.so"
 test -x "$work_dir/build/files/lib/obs-modules/plugins/rfd-filesystem-helper"
 test -f "$work_dir/build/files/share/obs/obs-modules/plugins/recording-folder-dock/locale/en-US.ini"
