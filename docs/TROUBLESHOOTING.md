@@ -20,9 +20,9 @@ If a preset cannot be saved, correct its highlighted field: use a unique name an
 
 If automatic switching does not work:
 
-1. Enable **Auto** beside the dock's preset button.
+1. Turn on **Auto** below the preset dropdown, next to **Settings**.
 2. Link the actual game executable. Matching uses the executable, not the preset name or launcher; enter the filename manually if the picker omits it.
-3. Close folder pickers and finish any replay startup/shutdown. Keep recording waits until recording stops; Stop recording and Continue in new folder allow a handoff during recording.
+3. Close folder pickers and finish any replay startup/shutdown. In **Settings → General**, **Keep recording in the current file** waits until you stop recording. **Stop recording** and **Continue in a new file** switch folders immediately.
 
 Ambiguous matches keep the current folder. Linux and Flatpak can identify a unique Wine/Proton executable or a process under a Steam game installation. Other games may need an executable link. Flatpak uses OBS's existing host-command permission; if that permission is denied or the helper is unavailable, use manual presets.
 
@@ -30,7 +30,7 @@ For an unlinked game, **Without a preset → Folder** controls automatic routing
 
 ## Recording and replay
 
-- **Recording did not resume:** select Continue in new folder. It resumes only when this operation stopped an active recording and successfully changed folders. Idle changes, cancellation and failed switches do not start recording. Check the error and OBS log; failed starts are not retried automatically.
+- **Recording did not resume:** open **Settings → General**, select **Continue in a new file**, then select **Save changes**. It resumes only when this operation stopped an active recording and successfully changed folders. Idle changes, cancellation and failed switches do not start recording. Check the error and OBS log; failed starts are not retried automatically.
 - **A very short recording is empty with replay active:** OBS can wait for the encoder's next keyframe. Try a longer clip or a shorter keyframe interval in OBS's encoder settings. This also occurs with native filenames and the plugin disabled.
 - **Folder appears unchanged in Keep recording:** the active file stays in its original folder. Hover the path to inspect the pending destination; the latest selection replaces it. Choosing the current folder cancels it, and profile/output changes discard it.
 - **Replay saved to the previous folder:** a save already in progress may use its previous destination. Future saves use the new folder. Unsupported live replay outputs must be stopped manually; the plugin never starts or stops replay.
@@ -39,9 +39,9 @@ Known destinations are checked before stopping recording. Failed preflight leave
 
 ## Filenames and appearance
 
-For a missing filename label, check the active preset and the correct **Recording filename** or **Replay filename** rule. Use OBS filename preserves OBS naming. Linked-game naming requires an executable; Auto uses the label, link or recent detection. Custom patterns can use `{game}` or `{label}`. See the [filename reference](USER_GUIDE.md#recording-and-replay-filenames).
+Check **Recording filename** or **Replay filename** in the active preset. **Use OBS filename** keeps OBS naming. **Add linked game name** requires a linked executable. **Add game name automatically** uses the filename label first, then the linked game, then the detected game. Custom patterns can use `{game}` or `{label}`. See the [filename reference](USER_GUIDE.md#recording-and-replay-filenames).
 
-Auto needs a usable name. Windows can detect a foreground application; Linux and Flatpak need an unambiguous game process. A filename label or linked executable takes priority over fresh detection. Without a usable name, Auto keeps OBS naming.
+Outside preset folders, open **Settings → Without a preset** and choose **Add detected game name** for recordings or replays. Windows can detect a foreground application. Linux and Flatpak need a single matching game process. If no game is detected, this option keeps the OBS filename. The dock’s **Auto** button controls folder switching only. Filename detection works even when it’s off.
 
 To restore button labels, choose **Settings → General → Dock appearance → Full**, then **Save changes**. Compact uses icons with tooltips across the dock. Both follow OBS's appearance settings.
 

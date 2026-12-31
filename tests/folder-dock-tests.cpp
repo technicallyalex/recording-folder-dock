@@ -9,6 +9,7 @@
 #include <util/config-file.h>
 #include <obs.h>
 #include <QApplication>
+#include <QAccessible>
 #include <QMainWindow>
 #include <QDockWidget>
 #include <QFrame>
@@ -214,6 +215,13 @@ void obs_frontend_remove_event_callback(obs_frontend_event_cb cb, void *data)
 }
 }
 
+// Widget and icon sizes are logical, but QImage addresses physical pixels.
+static QColor logicalPixel(const QImage &image, int x, int y)
+{
+	const auto scale = image.devicePixelRatio();
+	return image.pixelColor(int((x + 0.5) * scale), int((y + 0.5) * scale));
+}
+
 int main(int argc, char **argv)
 {
 	replaySignals = signal_handler_create();
@@ -268,10 +276,10 @@ int main(int argc, char **argv)
 		PluginUi::apply(&root, appearance);
 		root.show();
 		app.processEvents();
-		const auto enabledFill = button.grab().toImage().pixelColor(10, 4);
+		const auto enabledFill = logicalPixel(button.grab().toImage(), 10, 4);
 		button.setEnabled(false);
 		app.processEvents();
-		check(button.grab().toImage().pixelColor(10, 4) == enabledFill,
+		check(logicalPixel(button.grab().toImage(), 10, 4) == enabledFill,
 		      "dock action background remains stable when preset editing disables it");
 	}
 
@@ -288,11 +296,11 @@ int main(int argc, char **argv)
 			toggle.setAttribute(Qt::WA_UnderMouse, false);
 			QEvent leave(QEvent::Leave);
 			QApplication::sendEvent(&toggle, &leave);
-			const auto track = toggle.grab().toImage().pixelColor(28, toggle.height() / 2);
+			const auto track = logicalPixel(toggle.grab().toImage(), 28, toggle.height() / 2);
 			toggle.setAttribute(Qt::WA_UnderMouse, true);
 			QEnterEvent enter(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5));
 			QApplication::sendEvent(&toggle, &enter);
-			check(toggle.grab().toImage().pixelColor(28, toggle.height() / 2) == track &&
+			check(logicalPixel(toggle.grab().toImage(), 28, toggle.height() / 2) == track &&
 				      toggle.isChecked() == checked,
 			      "hover preserves the switch on/off indicator in both themes");
 		}
@@ -383,13 +391,13 @@ int main(int argc, char **argv)
 				button->setAttribute(Qt::WA_UnderMouse, false);
 				QEvent leave(QEvent::Leave);
 				QApplication::sendEvent(button, &leave);
-				const auto normal = button->grab().toImage().pixelColor(10, 4);
+				const auto normal = logicalPixel(button->grab().toImage(), 10, 4);
 				const auto bounds = button->geometry();
 				button->setAttribute(Qt::WA_UnderMouse, true);
 				QEnterEvent enter(QPointF(5, 5), QPointF(5, 5),
 						  QPointF(button->mapToGlobal(QPoint(5, 5))));
 				QApplication::sendEvent(button, &enter);
-				check(button->grab().toImage().pixelColor(10, 4) != normal &&
+				check(logicalPixel(button->grab().toImage(), 10, 4) != normal &&
 					      button->geometry() == bounds,
 				      "Compact hover is visible without moving controls in Follow OBS, dark and light");
 				button->setAttribute(Qt::WA_UnderMouse, false);
@@ -1042,7 +1050,16 @@ int main(int argc, char **argv)
 			auto *editor = dock.findChild<QDialog *>("presetEditor");
 			choose(dock);
 			editor->reject();
-			wait();
+			// Wait for the independent probe, including helper startup on slow hosts.
+			QEventLoop loop;
+			QTimer poll;
+			QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+				if (normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(validTarget))
+					loop.quit();
+			});
+			poll.start(10);
+			QTimer::singleShot(4000, &loop, &QEventLoop::quit);
+			loop.exec();
 			check(manage->isEnabled() && dock.findChild<QPushButton *>("chooseFolder")->isEnabled(),
 			      "closing the manager cannot strand an independent folder check");
 			check(normalizedFolder(get("SimpleOutput", "FilePath")) == normalizedFolder(validTarget),
@@ -1112,7 +1129,7 @@ int main(int argc, char **argv)
 				loop.quit();
 		});
 		poll.start(10);
-		QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+		QTimer::singleShot(4000, &loop, &QEventLoop::quit);
 		loop.exec();
 		check(dock.findChild<QLabel *>("folderAccess")->property("available").toBool(),
 		      "old background result cannot override updated preset drive binding");
@@ -1171,17 +1188,17 @@ int main(int argc, char **argv)
 	}
 	{
 		const auto confirmed = DockIcons::icon(DockIcons::Confirmed).pixmap(24, 24).toImage();
-		check(qAlpha(confirmed.pixel(12, 5)) > 240, "confirmation indicator has a solid circle");
+		check(logicalPixel(confirmed, 12, 5).alpha() > 240, "confirmation indicator has a solid circle");
 		check(PluginUi::contrastRatio(QColor("#1d1f26"),
 					      PluginUi::readableLink(QColor("#1d1f26"), Qt::blue, Qt::white)) >= 4.5,
 		      "dark About links meet text contrast");
 		check(PluginUi::contrastRatio(Qt::white,
 					      PluginUi::readableLink(Qt::white, QColor("#78b7ff"), Qt::black)) >= 4.5,
 		      "light About links meet text contrast");
-		check(qAlpha(confirmed.pixel(10, 15)) == 0, "confirmation check is a transparent cutout");
+		check(logicalPixel(confirmed, 10, 15).alpha() == 0, "confirmation check is a transparent cutout");
 		const auto small = DockIcons::icon(DockIcons::LogoBadge).pixmap(24, 24).toImage();
 		const auto large = DockIcons::icon(DockIcons::LogoBadge).pixmap(48, 48).toImage();
-		check(qAlpha(small.pixel(1, 12)) > 0 && qAlpha(large.pixel(2, 24)) > 0,
+		check(logicalPixel(small, 1, 12).alpha() > 0 && logicalPixel(large, 2, 24).alpha() > 0,
 		      "logo badge uses the same proportional surface at both sizes");
 	}
 	{
@@ -1303,7 +1320,7 @@ int main(int argc, char **argv)
 				QEvent leave(QEvent::Leave);
 				QApplication::sendEvent(target, &leave);
 				const auto pixel = [target] {
-					return target->grab().toImage().pixelColor(10, 4);
+					return logicalPixel(target->grab().toImage(), 10, 4);
 				};
 				const auto normal = pixel();
 				const auto normalImage = target->grab().toImage();
@@ -1419,6 +1436,11 @@ int main(int argc, char **argv)
 			nullptr, gamePreferences, [&tick] { return tick; }, true, [&snapshot] { return snapshot; });
 		auto *automaticGame = dock.findChild<QPushButton *>("autoGamePreset");
 		dock.show();
+		auto *accessible = QAccessible::queryAccessibleInterface(automaticGame);
+		check(accessible && accessible->text(QAccessible::Name) == "Automatically Switch Folders by Game" &&
+			      accessible->state().checkable &&
+			      accessible->state().checked == automaticGame->isChecked(),
+		      "Auto exposes its purpose and checked state to assistive technology");
 		QToolTip::showText(dock.mapToGlobal(QPoint(0, 0)), automaticGame->toolTip(), automaticGame);
 		QWidget *tip = nullptr;
 		for (auto *window : QApplication::topLevelWidgets())

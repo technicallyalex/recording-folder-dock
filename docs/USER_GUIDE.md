@@ -16,7 +16,9 @@ Use this guide to install the dock, set up destinations and filenames, and under
 
 ## Install
 
-Close OBS, then download the package for your installation.
+You need **OBS Studio 33 or later**. Close OBS and [download the package for your platform](https://github.com/technicallyalex/recording-folder-dock/releases/latest).
+
+For Flatpak, open a terminal in the download folder and replace `VERSION` in the command with the version in the filename, such as `1.14.0`.
 
 | Platform | Package | Install |
 | --- | --- | --- |

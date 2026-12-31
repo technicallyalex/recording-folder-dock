@@ -6,7 +6,7 @@ Recording Folder Dock is an OBS Studio plugin that helps you organize recordings
 
 **Requires OBS 33+.** Packages are available for Windows x64, native Linux x86-64, and OBS Flatpak x86-64.
 
-[**Download**](https://github.com/technicallyalex/recording-folder-dock/releases/latest) · [**User guide**](docs/USER_GUIDE.md) · [Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues)
+[**Download stable**](https://github.com/technicallyalex/recording-folder-dock/releases/latest) · [**User guide**](docs/USER_GUIDE.md) · [Report an issue](https://github.com/technicallyalex/recording-folder-dock/issues)
 
 ![Recording Folder Dock with folder controls and presets](media/dock-overview.png)
 
