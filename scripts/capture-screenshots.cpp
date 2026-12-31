@@ -259,8 +259,8 @@ int main(int argc, char **argv)
 			statePainter.drawText(QRect(column * stateWidth, 0, stateWidth - 10, 24), Qt::AlignCenter,
 					      QStringList{"Normal", "Hover", "Pressed"}[column]);
 		int stateY = 28;
-		for (const auto &name : {"chooseFolder", "openFolder", "editPresets", "presets", "recents",
-					 "autoGamePreset", "aboutUpdatesButton"}) {
+		for (const auto &name :
+		     {"chooseFolder", "openFolder", "editPresets", "presets", "recents", "autoGamePreset"}) {
 			auto *control = dock.findChild<QPushButton *>(name);
 			const bool enabled = control->isEnabled();
 			control->setEnabled(true);
@@ -286,23 +286,6 @@ int main(int argc, char **argv)
 			     .save(output.filePath("dock-interaction-states.png")) &&
 		     ok;
 
-		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
-		auto *about = static_cast<AboutUpdates *>(dock.findChild<QDialog *>("aboutUpdates"));
-		capture(about, "about");
-		QJsonObject asset{
-			{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
-			{"browser_download_url",
-			 "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
-			{"digest", "sha256:" + QString(64, 'a')}};
-		about->preview(
-			{{"tag_name", "v9.0.0"},
-			 {"assets", QJsonArray{asset}},
-			 {"body",
-			  "Design fixture: example update\n\n• Improved game detection\n• Preset editor fixes"}});
-		capture(about, "update-available");
-		about->preview(
-			{{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
-		about->hide();
 		dock.findChild<QLineEdit *>("recordingFolderPath")->setText(QDir::toNativeSeparators(current));
 		const int captureWidth = qEnvironmentVariableIntValue("RFD_CAPTURE_WIDTH");
 		dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
@@ -310,7 +293,7 @@ int main(int argc, char **argv)
 		dock.resize(240, 180);
 		capture(&dock, "dock-short");
 		auto *dockScroll = dock.findChild<QScrollArea *>("dockScrollArea");
-		dockScroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
+		dockScroll->ensureWidgetVisible(dock.findChild<QPushButton *>("recents"));
 		capture(&dock, "dock-short-footer");
 		dock.resize(captureWidth > 0 ? captureWidth : 300, 420);
 		dockScroll->verticalScrollBar()->setValue(0);
@@ -349,6 +332,24 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		if (!editor)
 			return 1;
+		auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
+		auto *about = editor->findChild<AboutUpdates *>();
+		tabs->setCurrentWidget(about);
+		capture(editor, "about");
+		QJsonObject asset{
+			{"name", "recording-folder-dock-9.0.0-windows-x64.zip"},
+			{"browser_download_url",
+			 "https://github.com/technicallyalex/recording-folder-dock/releases/download/v9.0.0/recording-folder-dock-9.0.0-windows-x64.zip"},
+			{"digest", "sha256:" + QString(64, 'a')}};
+		about->preview(
+			{{"tag_name", "v9.0.0"},
+			 {"assets", QJsonArray{asset}},
+			 {"body",
+			  "Design fixture: example update\n\n• Improved game detection\n• Preset editor fixes"}});
+		capture(editor, "update-available");
+		about->preview(
+			{{"tag_name", "v1.6.0"}, {"body", "Automatic game presets and a refined preset manager."}});
+		tabs->setCurrentIndex(0);
 		editor->findChild<PresetInspector *>("presetInspector")->expandOptions();
 		auto *fixture = editor->findChild<PresetInspector *>("presetInspector");
 		fixture->setItem(0, 5, new QStandardItem("game"));
@@ -360,7 +361,6 @@ int main(int argc, char **argv)
 		editor->findChild<PresetInspector *>("presetInspector")->setActiveFolder(current);
 		editor->resize(1040, 660);
 		capture(editor, "presets");
-		auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
 		tabs->setCurrentIndex(2);
 		capture(editor, "general");
 		editor->findChild<QPushButton *>("ignoredApplications")->click();

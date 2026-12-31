@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include <QDialog>
+#include <QWidget>
 #include <QSettings>
 #include <QNetworkAccessManager>
 #include <QPointer>
@@ -10,13 +10,21 @@ class QLabel;
 class QPushButton;
 class QTextBrowser;
 class QCheckBox;
-class AboutUpdates final : public QDialog {
+class AboutUpdates final : public QWidget {
 	Q_OBJECT
 public:
 	AboutUpdates(QWidget *parent, const QString &settingsFile, std::function<bool()> busy);
 	void check(bool automatic = false);
 	void preview(const QJsonObject &release);
-	std::function<void(bool)> updateAvailable;
+	bool hasUpdate() const { return release_.newer; }
+	bool preferencesChanged() const;
+	void writePreferences(QSettings &target) const;
+	void resetPreferences();
+	std::function<bool()> hasPendingEdits;
+
+signals:
+	void updateAvailable(bool available);
+	void preferencesEdited();
 
 private:
 	void render(const QJsonObject &release);

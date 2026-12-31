@@ -271,9 +271,6 @@ QPushButton:checked:hover:enabled { background: RFD_CHECKED_HOVER; }
 QPushButton:checked:pressed:enabled { background: RFD_CHECKED_PRESS; }
 QPushButton:checked, QPushButton#installUpdate, QPushButton#filenameSave, QPushButton#saveUsePreset { background: #2856cf; color: white; border-color: #6687e1; }
 
-QPushButton#aboutUpdatesButton { background: transparent; border: none; padding: 4px; }
-QPushButton#aboutUpdatesButton:hover:enabled { background: RFD_INTERACTION_HOVER; }
-QPushButton#aboutUpdatesButton:pressed:enabled { background: RFD_INTERACTION_PRESS; }
 QPushButton#presets, QPushButton#recents { text-align: center; padding-left: 26px; padding-right: 26px; }
 QPushButton::menu-indicator { image: url(:/updates/chevron.svg); width: 12px; height: 12px; subcontrol-position: center right; subcontrol-origin: padding; right: 8px; }
 QLineEdit, QComboBox, QTextBrowser { background: %3; color: %1; border: 1px solid %4; border-radius: 4px; padding: 3px 5px; selection-background-color: #2856cf; selection-color: white; }

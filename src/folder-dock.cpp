@@ -289,35 +289,20 @@ FolderDock::FolderDock(QWidget *parent, const QString &settingsFile, std::functi
 			changePoll_->stop();
 		refresh();
 	});
-	auto *about = new AboutUpdates(this, settingsFile, [this] {
-		return operation_ != Operation::Idle || picker_ || editor_ || recordingBusy_ || replayBusy_ ||
+	about_ = new AboutUpdates(this, settingsFile, [this] {
+		return operation_ != Operation::Idle || picker_ || recordingBusy_ || replayBusy_ ||
 		       obs_frontend_recording_active() || obs_frontend_replay_buffer_active() ||
 		       obs_frontend_streaming_active() || obs_frontend_virtualcam_active();
 	});
-	auto *aboutButton = new FolderActionButton(tr("About && Updates"), tr("About"), this);
-	aboutAction_ = aboutButton;
-	aboutButton->setObjectName("aboutUpdatesButton");
-	aboutButton->setAccessibleName(tr("About & Updates"));
-	aboutButton->setFlat(true);
-
-	about->updateAvailable = [aboutButton](bool available) {
-		aboutButton->setLabels(available ? tr("Update available") : tr("About && Updates"),
-				       available ? tr("Update") : tr("About"));
-	};
-	addDivider("footerDivider");
-	auto *footer = new QHBoxLayout;
-	footer->setContentsMargins(2, 4, 2, 0);
-	DockIcons::set(aboutButton, DockIcons::LogoBadge);
-	aboutButton->setIconSize(QSize(24, 24));
-	aboutButton->setMinimumHeight(32);
-	footer->addWidget(aboutButton, 1);
-	layout->addLayout(footer);
-	layout->addStretch();
-	connect(aboutButton, &QPushButton::clicked, about, [about] {
-		about->show();
-		about->raise();
-		about->activateWindow();
+	// Keep the update timer and any in-flight request alive between Settings sessions.
+	about_->hide();
+	connect(about_, &AboutUpdates::updateAvailable, this, [this](bool available) {
+		DockIcons::set(editPresets_, available ? DockIcons::LogoBadge : DockIcons::Manage);
+		editPresets_->setToolTip(available ? tr("Update available")
+						   : tr("Manage presets, filenames and dock settings"));
+		editPresets_->setAccessibleDescription(editPresets_->toolTip());
 	});
+	layout->addStretch();
 	loadLocations();
 	observeObsFolder();
 	applyDisplayMode(compactMode_);
@@ -344,9 +329,9 @@ void FolderDock::applyDisplayMode(bool compact)
 {
 	compactMode_ = compact;
 	setProperty("rfdCompactDock", compact);
-	if (!dockContent_ || !aboutAction_)
+	if (!dockContent_ || !about_)
 		return;
-	for (auto *button : {choose_, open_, presets_, gameAuto_, editPresets_, recents_, aboutAction_}) {
+	for (auto *button : {choose_, open_, presets_, gameAuto_, editPresets_, recents_}) {
 		button->setProperty("rfdCompact", compact);
 		button->setFont(font());
 		button->setMinimumHeight(0);
@@ -372,7 +357,7 @@ void FolderDock::applyDisplayMode(bool compact)
 
 void FolderDock::updateDockLayout()
 {
-	if (updatingDockLayout_ || !folderRow_ || !aboutAction_)
+	if (updatingDockLayout_ || !folderRow_ || !about_)
 		return;
 	updatingDockLayout_ = true;
 	const int available = width() - 12;
@@ -411,7 +396,7 @@ void FolderDock::showEvent(QShowEvent *event)
 void FolderDock::changeEvent(QEvent *event)
 {
 	QWidget::changeEvent(event);
-	if (event->type() == QEvent::FontChange && aboutAction_)
+	if (event->type() == QEvent::FontChange && about_)
 		QTimer::singleShot(0, this, [this] { applyDisplayMode(compactMode_); });
 }
 

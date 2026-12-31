@@ -354,12 +354,12 @@ int main(int argc, char **argv)
 		const auto checkSections = [&] {
 			auto *folders = dock.findChild<QFrame *>("folderDivider");
 			auto *footer = dock.findChild<QFrame *>("footerDivider");
-			check(folders && footer && folders->isVisible() && footer->isVisible() &&
+			check(folders && !footer && folders->isVisible() &&
 				      dock.findChild<QPushButton *>("openFolder")->geometry().bottom() < folders->y() &&
 				      folders->y() < preset->y() &&
-				      dock.findChild<QPushButton *>("recents")->geometry().bottom() < footer->y() &&
+				      !dock.findChild<QPushButton *>("aboutUpdatesButton") &&
 				      !dock.findChild<QAbstractButton *>("keepRecording"),
-			      "folder and footer dividers remain without recording controls");
+			      "dock ends at Recents without an About footer");
 		};
 		checkSections();
 		auto *autoGame = dock.findChild<QPushButton *>("autoGamePreset");
@@ -373,8 +373,8 @@ int main(int argc, char **argv)
 		};
 		checkPresetRow();
 		check(qAbs(edit->width() - autoGame->width()) <= 1, "compact preset actions use equal widths");
-		for (const auto &name : {"chooseFolder", "openFolder", "presets", "editPresets", "recents",
-					 "autoGamePreset", "aboutUpdatesButton"}) {
+		for (const auto &name :
+		     {"chooseFolder", "openFolder", "presets", "editPresets", "recents", "autoGamePreset"}) {
 			auto *button = dock.findChild<QPushButton *>(name);
 			check(button->property("rfdCompact").toBool() && !button->accessibleName().isEmpty() &&
 				      !button->toolTip().isEmpty(),
@@ -382,8 +382,8 @@ int main(int argc, char **argv)
 		}
 		for (int appearance : {0, 1, 2}) {
 			PluginUi::apply(&dock, appearance);
-			for (const auto &name : {"chooseFolder", "openFolder", "presets", "editPresets", "recents",
-						 "autoGamePreset", "aboutUpdatesButton"}) {
+			for (const auto &name :
+			     {"chooseFolder", "openFolder", "presets", "editPresets", "recents", "autoGamePreset"}) {
 				auto *button = dock.findChild<QPushButton *>(name);
 				const bool enabled = button->isEnabled();
 				button->setEnabled(true);
@@ -520,6 +520,13 @@ int main(int argc, char **argv)
 		check(install->text() == "Close OBS and update", "update does not promise a restart when disabled");
 		reopen->setChecked(true);
 		check(install->text() == "Update and restart OBS", "update reflects restart preference");
+		about.hasPendingEdits = [] {
+			return true;
+		};
+		install->click();
+		check(about.findChild<QLabel *>("updateDetail")->text().contains("Save or discard"),
+		      "an update cannot restart OBS with unsaved settings");
+		about.hasPendingEdits = {};
 		install->click();
 		check(about.findChild<QLabel *>("updateStatus")->text().contains("available"),
 		      "busy OBS never starts an update download");
@@ -1258,13 +1265,10 @@ int main(int argc, char **argv)
 		check(dock.width() >= 260 && dock.height() >= 180, "dock rejects unusably small dimensions");
 		check(scroll->verticalScrollBar()->maximum() == 0,
 		      "normal dock minimum size exposes every main control");
-		scroll->ensureWidgetVisible(dock.findChild<QPushButton *>("aboutUpdatesButton"));
-		QApplication::processEvents();
+		auto *lastAction = dock.findChild<QPushButton *>("recents");
 		check(scroll->viewport()->rect().contains(
-			      dock.findChild<QPushButton *>("aboutUpdatesButton")
-				      ->mapTo(scroll->viewport(),
-					      dock.findChild<QPushButton *>("aboutUpdatesButton")->rect().center())),
-		      "minimum-size dock keeps footer reachable");
+			      lastAction->mapTo(scroll->viewport(), lastAction->rect().bottomRight())),
+		      "minimum-size dock keeps Recents reachable without scrolling");
 		dock.resize(300, 700);
 		for (int pass = 0; pass < 3; ++pass)
 			QApplication::processEvents();
@@ -1286,7 +1290,7 @@ int main(int argc, char **argv)
 						pixels.append(QPoint(x, y));
 			return pixels;
 		};
-		for (const auto &name : {"chooseFolder", "presets", "autoGamePreset", "aboutUpdatesButton"}) {
+		for (const auto &name : {"chooseFolder", "presets", "autoGamePreset"}) {
 			auto *target = dock.findChild<QPushButton *>(name);
 			const auto normalInk = labelInk(target);
 			target->setAttribute(Qt::WA_UnderMouse, true);
@@ -1310,8 +1314,8 @@ int main(int argc, char **argv)
 
 		for (int appearance : {0, 1, 2}) {
 			PluginUi::apply(&dock, appearance);
-			for (const auto &name : {"chooseFolder", "openFolder", "editPresets", "presets", "recents",
-						 "autoGamePreset", "aboutUpdatesButton"}) {
+			for (const auto &name :
+			     {"chooseFolder", "openFolder", "editPresets", "presets", "recents", "autoGamePreset"}) {
 				auto *target = dock.findChild<QPushButton *>(name);
 				const bool enabled = target->isEnabled();
 				target->setEnabled(true);
@@ -1369,8 +1373,13 @@ int main(int argc, char **argv)
 		}
 		PluginUi::apply(&dock, 0);
 
-		dock.findChild<QPushButton *>("aboutUpdatesButton")->click();
-		auto *about = dock.findChild<QDialog *>("aboutUpdates");
+		dock.findChild<QPushButton *>("editPresets")->click();
+		auto *settingsWindow = dock.findChild<QDialog *>("presetEditor");
+		auto *pages = settingsWindow->findChild<QTabWidget *>("settingsTabs");
+		auto *about = settingsWindow->findChild<AboutUpdates *>();
+		pages->setCurrentWidget(about);
+		check(about && !about->isWindow() && about->isVisible() && pages->currentIndex() == 3,
+		      "About and Updates is a page of Settings");
 		check(!about->findChild<QComboBox *>("appearanceChoice"),
 		      "appearance always follows OBS; no independent selector");
 		check(about->findChildren<QDialogButtonBox *>().isEmpty(),
@@ -1400,13 +1409,47 @@ int main(int argc, char **argv)
 		check(dock.palette().color(QPalette::Window) == originalHostPalette.color(QPalette::Window),
 		      "host theme restoration updates dock");
 
+		settingsWindow->reject();
+		check(button->isEnabled(), "closing the About tab restores dock keyboard access");
 		button->setFocus();
 		QKeyEvent spaceDown(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
 		QKeyEvent spaceUp(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
 		QApplication::sendEvent(button, &spaceDown);
 		QApplication::sendEvent(button, &spaceUp);
 		check(button->isChecked(), "custom switch retains keyboard toggle behavior");
-		about->hide();
+	}
+	{
+		const auto path = temp.filePath("about-tab.ini");
+		FolderDock dock(nullptr, path, {}, true);
+		auto *settingsButton = dock.findChild<QPushButton *>("editPresets");
+		auto *page = dock.findChild<AboutUpdates *>();
+		auto *automatic = page->findChild<QCheckBox *>("checkAutomatically");
+		for (bool save : {false, true}) {
+			settingsButton->click();
+			auto *editor = dock.findChild<QDialog *>("presetEditor");
+			auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
+			tabs->setCurrentWidget(page);
+			auto *buttons = editor->findChild<QDialogButtonBox *>();
+			check(automatic->isChecked(), "closing Settings discards pending update preferences");
+			automatic->click();
+			check(buttons->button(QDialogButtonBox::Save)->isEnabled() && page->hasPendingEdits(),
+			      "update preferences participate in the Settings draft");
+			if (save) {
+				buttons->button(QDialogButtonBox::Save)->click();
+				check(!page->hasPendingEdits() && !QSettings(path, QSettings::IniFormat)
+									   .value("checkUpdates", true)
+									   .toBool(),
+				      "Save changes commits update preferences with the other tabs");
+			}
+			editor->done(QDialog::Rejected);
+			QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			check(dock.findChild<AboutUpdates *>() == page && page->isHidden() &&
+				      settingsButton->isEnabled(),
+			      "the update checker survives Settings closing and the dock unlocks");
+		}
+		settingsButton->click();
+		check(!automatic->isChecked(), "reopening Settings restores saved update preferences");
+		dock.findChild<QDialog *>("presetEditor")->reject();
 	}
 	const QString gameA = temp.filePath("auto/Game A");
 	const QString gameB = temp.filePath("auto/Game B");
@@ -2548,9 +2591,10 @@ int main(int argc, char **argv)
 		auto *editor = dock.findChild<QDialog *>("presetEditor");
 		auto *inspector = editor->findChild<PresetInspector *>("presetInspector");
 		auto *tabs = editor->findChild<QTabWidget *>("settingsTabs");
-		check(tabs && tabs->count() == 3 && tabs->tabText(0) == "Presets" &&
-			      tabs->tabText(1) == "Without a preset" && tabs->tabText(2) == "General",
-		      "three distinct settings pages");
+		check(tabs && tabs->count() == 4 && tabs->tabText(0) == "Presets" &&
+			      tabs->tabText(1) == "Without a preset" && tabs->tabText(2) == "General" &&
+			      tabs->tabText(3) == "About && Updates",
+		      "four distinct settings pages");
 		auto *autoSwitch = editor->findChild<QPushButton *>("settingsAutoGame");
 		check(autoSwitch->isVisible() && autoSwitch->text() == "Automatically Switch Folders by Game",
 		      "automatic folder switch is clearly labeled on Presets");

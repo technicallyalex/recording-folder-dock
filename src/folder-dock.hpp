@@ -20,6 +20,7 @@
 #include "filesystem-probe.hpp"
 #include "game-detection.hpp"
 
+class AboutUpdates;
 class QHBoxLayout;
 class QBoxLayout;
 class QMenu;
@@ -50,7 +51,7 @@ protected:
 private:
 	enum class RecordingMode { Keep = 0, Stop = 1, Continue = 2 };
 	RecordingMode recordingMode_ = RecordingMode::Keep;
-	QPushButton *aboutAction_ = nullptr;
+	AboutUpdates *about_ = nullptr;
 	QHBoxLayout *presetRow_ = nullptr;
 	QWidget *dockContent_ = nullptr;
 	bool compactMode_ = false;

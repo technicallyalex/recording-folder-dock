@@ -6,7 +6,6 @@
 #include <QCheckBox>
 #include <QCryptographicHash>
 #include <QDesktopServices>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFrame>
@@ -44,23 +43,16 @@ QFrame *divider(QWidget *parent)
 } // namespace
 
 AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::function<bool()> busy)
-	: QDialog(parent),
+	: QWidget(parent),
 	  settings_(settingsFile, QSettings::IniFormat),
 	  busy_(std::move(busy))
 {
 	setObjectName("aboutUpdates");
-	PluginUi::apply(this, PluginUi::appearance(parent));
-	setWindowTitle(tr("About & Updates"));
-	resize(600, 590);
-	setMinimumWidth(520);
-	QFont dialogFont = font();
-	dialogFont.setPointSizeF(qMax(10.0, dialogFont.pointSizeF()));
-	setFont(dialogFont);
 	const bool darkAppearance = palette().color(QPalette::Window).lightness() < 128;
 
 	auto *layout = new QVBoxLayout(this);
-	layout->setContentsMargins(24, 24, 24, 20);
-	layout->setSpacing(16);
+	layout->setContentsMargins(16, 16, 16, 12);
+	layout->setSpacing(10);
 	auto *identity = new QHBoxLayout;
 	auto *logo = new QLabel(this);
 	logo->setObjectName("productLogo");
@@ -91,6 +83,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	status_->setFont(bold);
 	layout->addWidget(status_);
 	detail_ = new QLabel(tr("Installed: %1").arg(RFD_VERSION), this);
+	detail_->setObjectName("updateDetail");
 	detail_->setTextFormat(Qt::PlainText);
 	detail_->setWordWrap(true);
 	layout->addWidget(detail_);
@@ -103,15 +96,10 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	install_->hide();
 	actions->addWidget(check_);
 	actions->addWidget(install_);
-	auto *later = new PluginUi::StableButton(tr("Later"), this);
-	later->setObjectName("laterUpdate");
-	later->hide();
-	connect(later, &QPushButton::clicked, this, &QDialog::hide);
-	actions->addWidget(later);
 	actions->addStretch();
 	layout->addLayout(actions);
 	automatic_ = new QCheckBox(tr("Check automatically"), this);
-	automatic_->setChecked(settings_.value("checkUpdates", true).toBool());
+	automatic_->setObjectName("checkAutomatically");
 	auto *preferences = new QHBoxLayout;
 	preferences->addWidget(automatic_);
 	reopen_ = new QCheckBox(tr("Reopen OBS after updating"), this);
@@ -123,7 +111,8 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	};
 	connect(reopen_, &QCheckBox::toggled, this, updateCaption);
 	updateCaption(false);
-	reopen_->setChecked(settings_.value("reopenAfterUpdate", true).toBool());
+	resetPreferences();
+	reopen_->setVisible(!QFile::exists("/.flatpak-info"));
 	preferences->addWidget(reopen_);
 	preferences->addStretch();
 	layout->addLayout(preferences);
@@ -135,7 +124,7 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	notes_->setObjectName("releaseNotes");
 	notes_->setOpenLinks(false);
 	notes_->setFrameShape(QFrame::NoFrame);
-	notes_->setMinimumHeight(130);
+	notes_->setMinimumHeight(80);
 	auto notesPalette = notes_->palette();
 	notesPalette.setColor(QPalette::Base, darkAppearance ? QColor("#23242a") : palette().color(QPalette::Window));
 	notes_->setPalette(notesPalette);
@@ -154,24 +143,40 @@ AboutUpdates::AboutUpdates(QWidget *parent, const QString &settingsFile, std::fu
 	layout->addWidget(links);
 	connect(check_, &QPushButton::clicked, this, [this] { check(); });
 	connect(install_, &QPushButton::clicked, this, &AboutUpdates::install);
-	connect(automatic_, &QCheckBox::toggled, this,
-		[this](bool value) { settings_.setValue("checkUpdates", value); });
-	connect(reopen_, &QCheckBox::toggled, this,
-		[this](bool value) { settings_.setValue("reopenAfterUpdate", value); });
+	connect(automatic_, &QCheckBox::toggled, this, &AboutUpdates::preferencesEdited);
+	connect(reopen_, &QCheckBox::toggled, this, &AboutUpdates::preferencesEdited);
 	if (!settingsFile.isEmpty()) {
 		auto *timer = new QTimer(this);
 		timer->setInterval(24 * 60 * 60 * 1000);
 		connect(timer, &QTimer::timeout, this, [this] {
-			if (automatic_->isChecked())
+			if (settings_.value("checkUpdates", true).toBool())
 				check(true);
 		});
 		timer->start();
 		QTimer::singleShot(15000, this, [this] {
-			if (automatic_->isChecked())
+			if (settings_.value("checkUpdates", true).toBool())
 				check(true);
 		});
 	}
-	PluginUi::apply(this, PluginUi::appearance(this));
+}
+
+bool AboutUpdates::preferencesChanged() const
+{
+	return automatic_->isChecked() != settings_.value("checkUpdates", true).toBool() ||
+	       reopen_->isChecked() != settings_.value("reopenAfterUpdate", true).toBool();
+}
+
+void AboutUpdates::writePreferences(QSettings &target) const
+{
+	target.setValue("checkUpdates", automatic_->isChecked());
+	target.setValue("reopenAfterUpdate", reopen_->isChecked());
+}
+
+void AboutUpdates::resetPreferences()
+{
+	settings_.sync();
+	automatic_->setChecked(settings_.value("checkUpdates", true).toBool());
+	reopen_->setChecked(settings_.value("reopenAfterUpdate", true).toBool());
 }
 
 void AboutUpdates::check(bool automatic)
@@ -224,8 +229,7 @@ void AboutUpdates::preview(const QJsonObject &release)
 void AboutUpdates::render(const QJsonObject &json)
 {
 	release_ = parseUpdateRelease(json, RFD_VERSION, suffix());
-	if (updateAvailable)
-		updateAvailable(release_.newer);
+	emit updateAvailable(release_.newer);
 	if (release_.version.isEmpty()) {
 		status_->setText(tr("No compatible stable release found"));
 		return;
@@ -233,7 +237,6 @@ void AboutUpdates::render(const QJsonObject &json)
 	notes_->setPlainText(release_.notes);
 	install_->setVisible(release_.newer);
 	check_->setVisible(!release_.newer);
-	findChild<QPushButton *>("laterUpdate")->setVisible(release_.newer);
 	install_->setEnabled(release_.newer && !release_.url.isEmpty());
 	if (release_.newer) {
 		status_->setText(tr("Version %1 is available").arg(release_.version));
@@ -266,6 +269,10 @@ void AboutUpdates::install()
 	}
 	if (release_.url.isEmpty())
 		return;
+	if (hasPendingEdits && hasPendingEdits()) {
+		detail_->setText(tr("Save or discard your changes before updating."));
+		return;
+	}
 	if (busy_()) {
 		detail_->setText(tr(
 			"Finish any recording or stream and stop the replay buffer and virtual camera before updating."));
@@ -323,6 +330,11 @@ void AboutUpdates::install()
 			return;
 		}
 		file->deleteLater();
+		if (hasPendingEdits && hasPendingEdits()) {
+			status_->setText(tr("Version %1 is available").arg(release_.version));
+			detail_->setText(tr("Save or discard your changes before updating."));
+			return;
+		}
 		if (busy_()) {
 			status_->setText(tr("OBS is busy; update postponed"));
 			detail_->setText(tr(

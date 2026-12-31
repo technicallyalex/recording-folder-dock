@@ -39,7 +39,7 @@ The native package was tested on OBS 33.0.3 / Ubuntu 26.04. Other distributions 
 Open **Settings** below the preset dropdown. On the **Presets** tab, choose **New preset**, enter a name and folder, and optionally set a linked game and filename label. Each preset has separate recording and replay filename rules. **Delete preset** in its actions menu leaves the folder and recordings intact.
 
 - Select a preset to edit it. **In use** marks the active recording folder. **Use [preset name] and close** activates the preset and closes Settings. With unsaved edits, **Save all & use [preset name]** saves changes from every tab first. Double-clicking also saves and activates the preset, but keeps Settings open.
-- **Save changes** saves edits across all three tabs and keeps the manager open.
+- **Save changes** saves edits across all four tabs and keeps the manager open.
 - **Close** appears when everything is saved. With unsaved edits, it changes to **Cancel**, which discards those edits; completed switches remain active.
 
 The manager opens on the active preset when its destination is unique and remembers its size/list width. Presets sharing a folder do not identify a unique active preset.
@@ -152,7 +152,7 @@ Panels follow OBS’s appearance settings. In **Settings → General → Dock ap
 
 ![Compact dock with the same control hierarchy and icon-only buttons](../media/dock-compact.png)
 
-**About & Updates** shows the version, release notes and update controls. Optional automatic checks contact GitHub at most daily; paths and game links are not sent. Windows/native Linux updates can close and reopen OBS after installing a verified package. Recording, streaming, replay and virtual camera must be stopped first. Flatpak updates use your software manager or Flatpak.
+**Settings → About & Updates** shows the installed version, release notes and update controls. Select **Save changes** to keep your update preferences. Optional automatic checks contact GitHub at most daily; paths and game links are not sent. Windows/native Linux updates can close and reopen OBS after installing a verified package. Recording, streaming, replay and virtual camera must be stopped first. Flatpak updates use your software manager or Flatpak.
 
 ![About and Updates panel with version information and update checks](../media/about.png)
 

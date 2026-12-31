@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "folder-dock.hpp"
+#include "about-updates.hpp"
 #include "dock-icons.hpp"
 #include "plugin-ui.hpp"
 #include "filename-prefix.hpp"
@@ -268,6 +269,8 @@ bool FolderDock::saveLocations(const QList<QPair<QString, QString>> *candidate,
 			settings.setValue("autoStop", recordingMode_ != RecordingMode::Keep);
 			settings.setValue("recordingBehavior", static_cast<int>(recordingMode_));
 			settings.setValue("dockCompact", compact ? *compact : compactMode_);
+			if (candidate)
+				about_->writePreferences(settings);
 			settings.setValue("autoResumeRecording", recordingMode_ == RecordingMode::Continue);
 			settings.setValue("autoGame", gameAuto_->isChecked());
 			settings.setValue("filenameMode", static_cast<int>(filenameMode_));
@@ -711,6 +714,14 @@ void FolderDock::editPresets()
 	auto *filenamePanel =
 		new FilenameWorkspace(inspector, filenameSettings_, static_cast<int>(filenameMode_), dialog);
 	tabs->insertTab(1, filenamePanel, tr("Without a preset"));
+	about_->resetPreferences();
+	const int aboutIndex = tabs->addTab(about_, tr("About && Updates"));
+	const auto markUpdate = [tabs, aboutIndex](bool available) {
+		tabs->setTabIcon(aboutIndex, available ? DockIcons::icon(DockIcons::LogoBadge) : QIcon());
+		tabs->setTabToolTip(aboutIndex, available ? tr("Update available") : QString());
+	};
+	connect(about_, &AboutUpdates::updateAvailable, tabs, markUpdate);
+	markUpdate(about_->hasUpdate());
 	filenamePanel->setFolderContext(path_->text(), obsFolders_.value(obsFolderKey_).toString());
 	const auto appIcons = std::make_shared<QHash<QString, QIcon>>();
 	const auto populateIcons = [this, appIcons](QDialog *manager, QListWidget *list) {
@@ -989,7 +1000,8 @@ void FolderDock::editPresets()
 			       filenamePanel->snapshot().encode() != *baselineNaming;
 		});
 	dialog->hasUnsavedChanges = [this, dirtyCheck, autoSwitch, behavior, display] {
-		return display->checkedId() != int(compactMode_) || autoSwitch->isChecked() != gameAuto_->isChecked() ||
+		return about_->preferencesChanged() || display->checkedId() != int(compactMode_) ||
+		       autoSwitch->isChecked() != gameAuto_->isChecked() ||
 		       behavior->checkedId() != static_cast<int>(recordingMode_) || dirtyCheck->dirty();
 	};
 	const auto invalidateDraft = [dirtyCheck] {
@@ -1055,6 +1067,10 @@ void FolderDock::editPresets()
 	};
 	connect(behavior, &QButtonGroup::idClicked, dialog, updateActions);
 	connect(display, &QButtonGroup::idClicked, dialog, updateActions);
+	about_->hasPendingEdits = [dialog] {
+		return dialog->property("savingPresets").toBool() || dialog->hasUnsavedChanges();
+	};
+	connect(about_, &AboutUpdates::preferencesEdited, dialog, updateActions);
 	connect(autoSwitch, &QPushButton::toggled, dialog, updateActions);
 	connect(tabs, &QTabWidget::currentChanged, dialog, updateActions);
 	connect(inspector->model(), &QStandardItemModel::itemChanged, dialog, updateActions);
@@ -1212,6 +1228,7 @@ void FolderDock::editPresets()
 				reportError(-1, 0, notice_);
 				return;
 			}
+			about_->resetPreferences();
 			if (compact != compactMode_)
 				applyDisplayMode(compact);
 			locations_ = entries;
@@ -1332,6 +1349,11 @@ void FolderDock::editPresets()
 			return;
 		// Release controls now. Deferred deletion can happen after a new editor opens.
 		activeTimer->stop();
+		about_->hasPendingEdits = {};
+		disconnect(about_, nullptr, dialog, nullptr);
+		about_->hide();
+		about_->setParent(this);
+		about_->resetPreferences();
 		editor_.clear();
 		dialog->deleteLater();
 		editorProbe_->cancel();
